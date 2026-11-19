@@ -59,6 +59,8 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
         {
             if (state == null || !state.AllUserDeclarations.Any())
             {
+                // e.g. after the last project was closed: release what the listeners collected in the previous run.
+                ClearParseTreeListeners();
                 return new IInspectionResult[] { };
             }
             token.ThrowIfCancellationRequested();
@@ -126,10 +128,32 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
             {
                 LogManager.GetCurrentClassLogger().Error(e);
             }
+            finally
+            {
+                // The collected parse-tree contexts are only needed while the inspections run (each result keeps the
+                // context it reports). Keeping them until the next run kept the previous parse trees alive, including
+                // those of closed projects. See PERFORMANCE_REPORT.md, finding P7.
+                ClearParseTreeListeners();
+            }
 
             // should be "Ready"
             state.OnStatusMessageUpdate(RubberduckUI.ResourceManager.GetString("ParserState_" + state.Status, CultureInfo.CurrentUICulture));
             return allIssues;
+        }
+
+        private void ClearParseTreeListeners()
+        {
+            foreach (var listener in _inspections.OfType<IParseTreeInspection>().Select(inspection => inspection.Listener))
+            {
+                try
+                {
+                    listener.ClearContexts();
+                }
+                catch (Exception e)
+                {
+                    LogManager.GetCurrentClassLogger().Debug(e, "Clearing a parse-tree inspection listener failed.");
+                }
+            }
         }
 
         private static bool RequiredLibrariesArePresent(IInspection inspection, RubberduckParserState state)

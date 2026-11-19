@@ -198,5 +198,5 @@ Rubberduck.Parsing.xml
 Rubberduck.Diagnostics/Rubberduck.Diagnostics.xml
 
 # Staged dev deployment (development\Publish-DevBuild.ps1)
-Rubberduck.Deployment/bin-dev/
+Rubberduck.Deployment/bin-dev*/
 bench-results/

@@ -39,6 +39,24 @@ namespace RubberduckTests.Inspections
             }
         }
 
+        [Test]
+        public void ParseTreeListenersAreClearedAfterTheRun()
+        {
+            // P7: listener contexts used to stay until the next run, keeping the previous parse trees alive.
+            var vbe = MockVbeBuilder.BuildFromSingleStandardModule("Public Sub Foo()\r\nEnd Sub", out _).Object;
+            using (var state = MockParser.CreateAndParse(vbe))
+            {
+                var inspection = new Rubberduck.CodeAnalysis.Inspections.Concrete.OptionExplicitInspection(state);
+                var inspector = InspectionsHelper.GetInspector(inspection);
+
+                var results = inspector.FindIssuesAsync(state, CancellationToken.None).Result.ToList();
+
+                Assert.AreEqual(1, results.Count, "the module without Option Explicit is still reported");
+                var listener = (IInspectionListener<Rubberduck.Parsing.Grammar.VBAParser.ModuleContext>)((IParseTreeInspection)inspection).Listener;
+                Assert.AreEqual(0, listener.Contexts().Count, "listener contexts were not released");
+            }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static List<WeakReference> RunInspectorAndForgetResults(RubberduckParserState state)
         {

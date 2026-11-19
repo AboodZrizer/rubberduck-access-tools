@@ -40,8 +40,23 @@ No product source code was changed for the baseline. The upstream build compiled
 | Error-message resources (en/cs/es/fr/it) | Log path text updated to the new location. |
 | 69 new tests (`RubberduckTests\Diagnostics`, category `Diagnostics`) | See LOGGING.md. |
 
+### Editor productivity (branch `feature/editor-productivity`, see [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) and [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md))
+| Change | Notes |
+|---|---|
+| Performance and memory fixes P1–P7 | Measured in real Access x64 with the synthetic benchmark. Large project (105k lines): initial load 266 → 132 s, edit/refresh cycle 397 → 75 s, worst UI freeze 60 s+ → 9.9 s, live heap after closing the database 1,182 → 109 MB. |
+| **Rubberduck Editing** toolbar | Indent / Outdent / Comment Block / Uncomment Block (Rubberduck buttons that run the VBE's own commands, VBE icons, native undo) and Smart Indent procedure / module / add `'@NoIndent`. |
+| **Rubberduck Module Tabs** toolbar | One tab per open code window. Click activates it; follows open, close, rename and activation; × closes the active window. |
+| Dock panels: Navigator, Open Modules, Activity | Native VBE tool windows (existing `DockableWindowHost`, no new COM registration), docked into the VBE on first show. Opened from Rubberduck > Windows. |
+| Dev tooling | `development\benchmark\*` (generator, runner, ClrMD heap tool, comparison), `development\Test-RubberduckUi.ps1` (real-input UI test), `development\Publish-DevBuild.ps1`. |
+
 ## Build and test results
-Latest (branch `feature/logging-diagnostics`):
+Latest (branch `feature/editor-productivity`):
+- Build (Release): **succeeded, 0 errors** (only `Rubberduck.Deployment` was blocked by a running Excel holding the add-in DLLs; the staged build in `Rubberduck.Deployment\bin-dev2` was used for Access testing).
+- RubberduckTests: **9124 passed, 0 failed, 31 skipped** (9155 total; 56 new tests on this branch).
+- RubberduckTestsCodeAnalysis: **71 passed, 0 failed**.
+- Real Access 2024 x64 UI test (`development\Test-RubberduckUi.ps1`, MZ-Tools loaded): **27/27 passed**: toolbars present once; VBE edit buttons comment, uncomment, indent and outdent the caret line (real mouse input); Smart Indent re-indents; tabs follow open, activate, click, rename and close; three panels open docked; disconnect removes the toolbars; reconnect leaves exactly one of each; MZ-Tools stays connected; Access exits cleanly. Screenshots: `docs\screenshots\`.
+
+Previous (branch `feature/logging-diagnostics`):
 - Build (Release, full solution, clean Rebuild): **succeeded, 0 errors**, 183 warnings (all pre-existing upstream; none from new or changed files).
 - RubberduckTests: **9068 passed, 0 failed, 31 skipped** (8999 existing + 69 new Diagnostics tests). Total 9099.
 - RubberduckTestsCodeAnalysis: **71 passed, 0 failed**.
@@ -89,3 +104,8 @@ Official installer path: `Rubberduck.Deployment\InnoSetup\Rubberduck.Installer.B
 7. Logging: `Logging.xml` changes apply on the next add-in load (no hot reload). The settings-dialog level applies immediately.
 8. Logging: with `Async=true`, entries still queued when the host process is killed (not closed) are lost. A normal close flushes them.
 9. Logging: old logs in `%APPDATA%\Rubberduck\Logs` are not migrated or deleted.
+10. Module tabs are VBE toolbar buttons (no drag-reorder or per-tab close glyph); state updates within about 0.4 s (polling).
+11. The VBE has no API for choosing a tool window's dock side. Panels are docked into the main window on first show (the VBE stacks them at the bottom) and the user can drag them; the VBE then remembers the layout.
+12. Copies of VBE built-in controls on add-in toolbars do not run their command in the VBE, so the edit buttons run the original VBE commands through `FindControl(Id).Execute()`.
+13. Non-admin test under a standard Windows account is still pending (requires an account I cannot create). Before running `Run-NonAdminCheck.ps1` as that user, remove the dev HKLM registration from an elevated prompt (`Register-RubberduckDev.ps1 -Unregister`); the check refuses to run while HKLM entries exist.
+14. xlarge (211k lines) full benchmark not completed (about 2 hours per run).

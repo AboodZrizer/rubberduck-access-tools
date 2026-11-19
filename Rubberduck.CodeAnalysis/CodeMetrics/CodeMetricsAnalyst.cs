@@ -54,12 +54,22 @@ namespace Rubberduck.CodeAnalysis.CodeMetrics
             try
             {
                 ParseTreeWalker.Default.Walk(combinedMetricListener, parseTree);
-                return listeners.SelectMany(l => l.Results());
+                // Materialize before resetting: the listeners must not keep the DeclarationFinder (and through it every
+                // declaration and parse tree of this parse) alive after the metrics were computed.
+                // See PERFORMANCE_REPORT.md, finding P7.
+                return listeners.SelectMany(l => l.Results()).ToList();
             }
             catch (Exception e)
             {
                 Logger.Warn(e, "An exception occured during parse-tree traversal or result aggregation for Code Metrics");
                 return Enumerable.Empty<ICodeMetricResult>();
+            }
+            finally
+            {
+                foreach (var listener in listeners)
+                {
+                    listener.Reset();
+                }
             }
         }
     }
