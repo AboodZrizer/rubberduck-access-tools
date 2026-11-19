@@ -30,7 +30,8 @@
     <PackageReference Include="NUnit">
       <Version>3.13.3</Version>
     </PackageReference>
-    <PackageReference Include="NUnit3TestAdapter" Version="4.3.1" />
+    <!-- 4.3.1's bundled NUnit engine throws "Unknown framework version 10.0" on machines with .NET 10 installed -->
+    <PackageReference Include="NUnit3TestAdapter" Version="4.6.0" />
     <PackageReference Include="System.AppContext">
       <Version>4.3.0</Version>
     </PackageReference>
