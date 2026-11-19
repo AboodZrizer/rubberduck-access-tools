@@ -26,10 +26,29 @@ Add-in output: `Rubberduck.Deployment\bin\` (Rubberduck.dll + dependencies, Rubb
 | `development\Test-VbeAddins.ps1` (new) | Smoke test: starts Access via COM, opens the VBE, reports connected add-ins + their command bars, quits. |
 | `development\Run-NonAdminCheck.ps1` (new) | End-to-end non-admin check to run as a standard user (HKCU register → VBE smoke test → unregister). |
 
-No product source code was changed. The upstream build compiled as-is with VS 2026.
+No product source code was changed for the baseline. The upstream build compiled as-is with VS 2026.
+
+### Logging & Diagnostics (branch `feature/logging-diagnostics`, see [LOGGING.md](LOGGING.md))
+| Change | Notes |
+|---|---|
+| New project `Rubberduck.Diagnostics` (net462, NLog 4.5.10, System.IO.Abstractions 12.2.1; no new third-party dependency) | Public API: `IRubberduckLogger`, `RubberduckLog`, `OperationScope`, `CorrelationContext`, `SensitiveDataRedactor`, `LogSafe`, `LoggingOptions`, `LogRetention`, `GlobalExceptionMonitor`, `DiagnosticReport`/`IDiagnosticReportContributor`. |
+| Logs moved to `%LOCALAPPDATA%\Rubberduck\Logs\Rubberduck.log` | Async writer, 5 MB / daily rotation, 10 archives, 14-day retention, all configurable in `%LOCALAPPDATA%\Rubberduck\Logging.xml`. Legacy `NLog.dll.nlog` removed. |
+| `Extension.cs` lifecycle instrumentation | COM activation (host, bitness, elevation), VBE hooks, initialization/IoC/App.Startup timing, shutdown, disconnection. Unhandled AppDomain/Task/Dispatcher exceptions logged. Previously swallowed `OnConnection` errors (`Console.WriteLine`) are now logged as CRITICAL. |
+| `LogLevelHelper` delegates to `RubberduckLog.SetMinimumLevel` | Settings dialog level still works and applies live. |
+| Log-level policy | After the first run, logging now drops from Trace to **Info** instead of Off. An *automatic* Off (`UserEditedLogLevel=false`) is migrated once to Info; an explicit Off is kept. |
+| Menu **Rubberduck > Export Diagnostic Report...** | Redacted zip in `%LOCALAPPDATA%\Rubberduck\Diagnostics`. |
+| Error-message resources (en/cs/es/fr/it) | Log path text updated to the new location. |
+| 69 new tests (`RubberduckTests\Diagnostics`, category `Diagnostics`) | See LOGGING.md. |
 
 ## Build and test results
-- Build (Release, full solution, clean Rebuild): **succeeded, 0 errors**, 199 warnings (pre-existing upstream warnings).
+Latest (branch `feature/logging-diagnostics`):
+- Build (Release, full solution, clean Rebuild): **succeeded, 0 errors**, 183 warnings (all pre-existing upstream; none from new or changed files).
+- RubberduckTests: **9068 passed, 0 failed, 31 skipped** (8999 existing + 69 new Diagnostics tests). Total 9099.
+- RubberduckTestsCodeAnalysis: **71 passed, 0 failed**.
+- Logging verified live in Access 2024 x64 with MZ-Tools loaded: both add-ins connected. The log contained activation → initialization (10.8 s) → menu export → shutdown → disconnection entries with session/correlation/pid/tid/version. No user name appeared (profile paths redacted). The diagnostic zip was produced from the real menu item. Access exited cleanly.
+
+Baseline (branch `baseline`):
+- Build: **succeeded, 0 errors**, 199 warnings (pre-existing upstream warnings).
 - RubberduckTests: **8999 passed, 0 failed, 31 skipped** (30 skipped upstream + 1 ignored, see Known issues). Total 9030.
 - RubberduckTestsCodeAnalysis: **71 passed, 0 failed**.
 - Run with: `dotnet test RubberduckTests\bin\RubberduckTests.dll` and `dotnet test RubberduckTestsCodeAnalysis\bin\RubberduckTestsCodeAnalysis.dll`.
@@ -66,3 +85,7 @@ Official installer path: `Rubberduck.Deployment\InnoSetup\Rubberduck.Installer.B
 3. ~200 compiler warnings inherited from upstream (obsolete APIs, nullable/XML-doc); none block the build.
 4. The Inno Setup installer .exe was not built (Inno Setup not installed); registration was done by script from the same generated registry data.
 5. This dev PC currently has the **dev-only HKLM COM registration** active (needed for the RID-500 account). Remove it with `Register-RubberduckDev.ps1 -Unregister` from an elevated prompt.
+6. Logging: the redactor's VBA-code detection is heuristic. It redacts blocks of 2+ VBA-looking lines, so a single line of code embedded in a message is not caught, and rare plain text could be over-redacted. Callers must use `LogSafe.DescribeCode` and never log source.
+7. Logging: `Logging.xml` changes apply on the next add-in load (no hot reload). The settings-dialog level applies immediately.
+8. Logging: with `Async=true`, entries still queued when the host process is killed (not closed) are lost. A normal close flushes them.
+9. Logging: old logs in `%APPDATA%\Rubberduck\Logs` are not migrated or deleted.

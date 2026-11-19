@@ -1770,7 +1770,7 @@ namespace Rubberduck.Resources {
         }
         
         /// <summary>
-        ///   Sucht eine lokalisierte Zeichenfolge, die Rubberduck encountered an error. Please save your work and restart the host program; if logging is enabled, you can upload your log file located at &apos;%AppData%Roaming\Rubberduck\Logs\RubberduckLog.txt&apos; to a GitHub issue at &apos;https://github.com/rubberduck-vba/Rubberduck/issues/new&apos; and report the bug. ähnelt.
+        ///   Sucht eine lokalisierte Zeichenfolge, die Rubberduck encountered an error. Please save your work and restart the host program; if logging is enabled, you can upload your log file located at &apos;%LocalAppData%\Rubberduck\Logs\Rubberduck.log&apos; to a GitHub issue at &apos;https://github.com/rubberduck-vba/Rubberduck/issues/new&apos; and report the bug. ähnelt.
         /// </summary>
         public static string RubberduckFatalError {
             get {

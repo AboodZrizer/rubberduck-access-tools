@@ -296,7 +296,10 @@ namespace Rubberduck.UI.Settings
 
         private void ShowLogFolder()
         {
-            _operatingSystem.ShowFolder(ApplicationConstants.LOG_FOLDER_PATH);
+            var folder = Rubberduck.Diagnostics.RubberduckLog.IsInitialized
+                ? Rubberduck.Diagnostics.RubberduckLog.LogDirectory
+                : ApplicationConstants.LOG_FOLDER_PATH;
+            _operatingSystem.ShowFolder(folder);
         }
 
         public void UpdateConfig(Configuration config)

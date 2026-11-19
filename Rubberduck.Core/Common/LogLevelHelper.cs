@@ -1,6 +1,6 @@
 ﻿using System.Linq;
 using NLog;
-using NLog.Config;
+using Rubberduck.Diagnostics;
 using System;
 using System.Collections.Generic;
 
@@ -54,35 +54,19 @@ namespace Rubberduck.Common
             }
             if (IsLogHeaderWritten == true)
             {
-                Logger.Log(LogLevel.Info, "Minimum log level changing from " + 
+                Logger.Log(LogLevel.Info, "Minimum log level changing from " +
                     LogManager.GlobalThreshold.Name +
                     " to " + minimumLogLevel.Name);
             }
-            var loggingRules = LogManager.Configuration.LoggingRules;
-            foreach (var loggingRule in loggingRules)
-            {
-                ClearLogLevels(loggingRule);
-            }
+
+            // The diagnostics system owns the logging configuration (targets, rules, thresholds).
+            RubberduckLog.SetMinimumLevel(minimumLogLevel == LogLevel.Off
+                ? LogSeverity.Off
+                : (LogSeverity)minimumLogLevel.Ordinal);
             if (minimumLogLevel == LogLevel.Off)
             {
-                LogManager.DisableLogging();
-                LogManager.GlobalThreshold = LogLevel.Off;
-                LogManager.ReconfigExistingLoggers();
                 return;
             }
-            LogManager.EnableLogging();
-            foreach (var loggingRule in loggingRules)
-            {
-                foreach (var logLevel in LogLevels)
-                {
-                    if (logLevel != LogLevel.Off && logLevel >= minimumLogLevel)
-                    {
-                        loggingRule.EnableLoggingForLevel(logLevel);
-                    }
-                }
-            }
-            LogManager.GlobalThreshold = minimumLogLevel;
-            LogManager.ReconfigExistingLoggers();
 
             if (!IsLogHeaderWritten)
             {
@@ -91,15 +75,5 @@ namespace Rubberduck.Common
             }
         }
 
-        private static void ClearLogLevels(LoggingRule loggingRule)
-        {
-            foreach (var logLevel in LogLevels)
-            {
-                if (logLevel != LogLevel.Off && loggingRule.IsLoggingEnabledForLevel(logLevel))
-                {
-                    loggingRule.DisableLoggingForLevel(logLevel);
-                }
-            }
-        }
     }
 }

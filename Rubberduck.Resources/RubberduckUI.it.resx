@@ -580,7 +580,7 @@ Attenzione: tutte le impostazioni personalizzate saranno perse. Il tuo vecchio f
     <value>Analizza tutti i progetti aperti</value>
   </data>
   <data name="RubberduckFatalError" xml:space="preserve">
-    <value>Rubberduck ha riscontrato un errore. Salvare il lavoro e riavviare il programma host; se la registrazione è abilitata, è possibile caricare il file log che si trova in '%AppData%Roaming\Rubberduck\Logs\RubberduckLog.txt' come problema su GitHub all'indirizzo 'https://github.com/rubberduck-vba/Rubberduck/issues/new' e riportare il difetto.</value>
+    <value>Rubberduck ha riscontrato un errore. Salvare il lavoro e riavviare il programma host; se la registrazione è abilitata, è possibile caricare il file log che si trova in '%LocalAppData%\Rubberduck\Logs\Rubberduck.log' come problema su GitHub all'indirizzo 'https://github.com/rubberduck-vba/Rubberduck/issues/new' e riportare il difetto.</value>
   </data>
   <data name="RubberduckLoadFailure" xml:space="preserve">
     <value>Non è stato possibile caricare l'Add-in Rubberduck</value>

@@ -22,5 +22,6 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         CodeInspections,
         Settings,
         About,
+        Diagnostics,
     }
 }

@@ -24,6 +24,8 @@ using Rubberduck.VBEditor.Events;
 using Rubberduck.VBEditor.SafeComWrappers.Abstract;
 using Rubberduck.VBEditor.VbeRuntime;
 using System.IO.Abstractions;
+using System.Security.Principal;
+using Rubberduck.Diagnostics;
 using Rubberduck.VersionCheck;
 
 namespace Rubberduck
@@ -55,41 +57,106 @@ namespace Rubberduck
         private IWindsorContainer _container;
         private App _app;
         private readonly Logger _logger = LogManager.GetCurrentClassLogger();
+        private static readonly IRubberduckLogger Lifecycle = RubberduckLog.For("Rubberduck.Lifecycle");
 
         public void OnAddInsUpdate(ref Array custom) { }
 
         [SuppressMessage("ReSharper", "InconsistentNaming")]
         public void OnConnection(object Application, ext_ConnectMode ConnectMode, object AddInInst, ref Array custom)
         {
-            try
+            EnsureLoggingInitialized();
+            using (var connection = Lifecycle.BeginOperation("COM activation (OnConnection)"))
             {
-                _vbe = RootComWrapperFactory.GetVbeWrapper(Application);
-                _addin = RootComWrapperFactory.GetAddInWrapper(AddInInst);
-                _addin.Object = this;
-
-                _vbeNativeApi = new VbeNativeApiAccessor();
-                _beepInterceptor = new BeepInterceptor(_vbeNativeApi);
-                _fileSystem = new FileSystem();
-                VbeProvider.Initialize(_vbe, _vbeNativeApi, _beepInterceptor);
-                VbeNativeServices.HookEvents(_vbe);
-
-                SetAddInObject();
-
-                switch (ConnectMode)
+                Lifecycle.Info("Add-in activated by host.", HostProperties(ConnectMode.ToString()));
+                try
                 {
-                    case ext_ConnectMode.ext_cm_Startup:
-                        // normal execution path - don't initialize just yet, wait for OnStartupComplete to be called by the host.
-                        break;
-                    case ext_ConnectMode.ext_cm_AfterStartup:
-                        _isBeginShutdownExecuted = false;   //When we reconnect after having been unloaded, the variable might no longer have its initial value.
-                        InitializeAddIn();
-                        break;
+                    _vbe = RootComWrapperFactory.GetVbeWrapper(Application);
+                    _addin = RootComWrapperFactory.GetAddInWrapper(AddInInst);
+                    _addin.Object = this;
+
+                    _vbeNativeApi = new VbeNativeApiAccessor();
+                    _beepInterceptor = new BeepInterceptor(_vbeNativeApi);
+                    _fileSystem = new FileSystem();
+                    VbeProvider.Initialize(_vbe, _vbeNativeApi, _beepInterceptor);
+                    VbeNativeServices.HookEvents(_vbe);
+                    Lifecycle.Debug("VBE integration: VBE wrapper created and native event hooks installed.");
+
+                    SetAddInObject();
+
+                    switch (ConnectMode)
+                    {
+                        case ext_ConnectMode.ext_cm_Startup:
+                            // normal execution path - don't initialize just yet, wait for OnStartupComplete to be called by the host.
+                            break;
+                        case ext_ConnectMode.ext_cm_AfterStartup:
+                            _isBeginShutdownExecuted = false;   //When we reconnect after having been unloaded, the variable might no longer have its initial value.
+                            InitializeAddIn();
+                            break;
+                    }
+                }
+                catch (Exception e)
+                {
+                    connection.Fail(e, LogSeverity.Critical);
                 }
             }
-            catch (Exception e)
+        }
+
+        private static void EnsureLoggingInitialized()
+        {
+            if (RubberduckLog.IsInitialized)
             {
-                Console.WriteLine(e);
+                return;
             }
+
+            try
+            {
+                var version = Assembly.GetExecutingAssembly().GetName().Version.ToString();
+                RubberduckLog.Initialize(LoggingOptions.Load(), version);
+                GlobalExceptionMonitor.Install();
+                Lifecycle.Info("Logging initialized.", LoggerExtensions.Props(
+                    "logFile", RubberduckLog.LogFilePath,
+                    "minimumLevel", RubberduckLog.MinimumLevel));
+            }
+            catch
+            {
+                // Rubberduck must load even if logging cannot be set up.
+            }
+        }
+
+        private static System.Collections.Generic.IReadOnlyDictionary<string, object> HostProperties(string connectMode)
+        {
+            string host;
+            try
+            {
+                using (var process = Process.GetCurrentProcess())
+                {
+                    host = process.ProcessName;
+                }
+            }
+            catch
+            {
+                host = "unknown";
+            }
+
+            bool elevated;
+            try
+            {
+                using (var identity = WindowsIdentity.GetCurrent())
+                {
+                    elevated = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+                }
+            }
+            catch
+            {
+                elevated = false;
+            }
+
+            return LoggerExtensions.Props(
+                "connectMode", connectMode,
+                "host", host,
+                "processBitness", Environment.Is64BitProcess ? "x64" : "x86",
+                "clr", Environment.Version,
+                "elevated", elevated);
         }
 
         [Conditional("DEBUG")]
@@ -114,18 +181,21 @@ namespace Rubberduck
 
         public void OnStartupComplete(ref Array custom)
         {
-            InitializeAddIn();            
+            Lifecycle.Debug("Host startup complete (OnStartupComplete).");
+            InitializeAddIn();
         }
 
         public void OnBeginShutdown(ref Array custom)
         {
+            Lifecycle.Info("Host is shutting down (OnBeginShutdown).");
             _isBeginShutdownExecuted = true;
             ShutdownAddIn();
         }
 
         // ReSharper disable InconsistentNaming
         public void OnDisconnection(ext_DisconnectMode RemoveMode, ref Array custom)
-        {            
+        {
+            Lifecycle.Info("Add-in disconnected by host (OnDisconnection).", LoggerExtensions.Props("removeMode", RemoveMode));
             switch (RemoveMode)
             {
                 case ext_DisconnectMode.ext_dm_UserClosed:
@@ -144,20 +214,32 @@ namespace Rubberduck
                     }
                     break;
             }
+            RubberduckLog.Flush();
         }
 
         private void InitializeAddIn()
         {
+            if (_isInitialized)
+            {
+                // The add-in is already initialized. See:
+                // The strange case of the add-in initialized twice
+                // http://msmvps.com/blogs/carlosq/archive/2013/02/14/the-strange-case-of-the-add-in-initialized-twice.aspx
+                Lifecycle.Debug("Initialization skipped: the add-in is already initialized.");
+                return;
+            }
+
+            using (var initialization = Lifecycle.BeginOperation("Add-in initialization"))
+            {
+                InitializeAddIn(initialization);
+            }
+            RubberduckLog.Flush();
+        }
+
+        private void InitializeAddIn(OperationScope initialization)
+        {
             Splash2021 splash = null;
             try
             {
-                if (_isInitialized)
-                {
-                    // The add-in is already initialized. See:
-                    // The strange case of the add-in initialized twice
-                    // http://msmvps.com/blogs/carlosq/archive/2013/02/14/the-strange-case-of-the-add-in-initialized-twice.aspx
-                    return;
-                }
 
                 var pathProvider = PersistencePathProvider.Instance;
                 var configLoader = new XmlPersistenceService<GeneralSettings>(pathProvider, _fileSystem);
@@ -166,13 +248,15 @@ namespace Rubberduck
                 _initialSettings = configProvider.Read();
                 if (_initialSettings != null)
                 {
+                    Lifecycle.Debug("General settings loaded.");
                     try
                     {
                         var cultureInfo = CultureInfo.GetCultureInfo(_initialSettings.Language.Code);
                         Dispatcher.CurrentDispatcher.Thread.CurrentUICulture = cultureInfo;
                     }
-                    catch (CultureNotFoundException)
+                    catch (CultureNotFoundException exception)
                     {
+                        Lifecycle.Warning(exception, "Configured UI culture not found; using the default culture.");
                     }
 
                     try
@@ -182,13 +266,15 @@ namespace Rubberduck
                             SHCore.SetProcessDpiAwareness(PROCESS_DPI_AWARENESS.Process_DPI_Unaware);
                         }
                     }
-                    catch (Exception)
+                    catch (Exception exception)
                     {
+                        Lifecycle.Warning(exception, "Could not set DPI awareness.");
                         Debug.Assert(false, "Could not set DPI awareness.");
                     }
                 }
                 else
                 {
+                    Lifecycle.Warning("General settings could not be read; continuing with defaults.");
                     Debug.Assert(false, "Settings could not be initialized.");
                 }
 
@@ -201,15 +287,16 @@ namespace Rubberduck
 
                 Startup();
             }
-            catch (Win32Exception)
+            catch (Win32Exception exception)
             {
+                initialization.Fail(exception);
                 System.Windows.Forms.MessageBox.Show(Resources.RubberduckUI.RubberduckReloadFailure_Message,
                     RubberduckUI.RubberduckReloadFailure_Title,
                     MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
             }
             catch (Exception exception)
             {
-                _logger.Fatal(exception);
+                initialization.Fail(exception, LogSeverity.Critical);
                 // TODO Use Rubberduck Interaction instead and provide exception stack trace as
                 // an optional "more info" collapsible section to eliminate the conditional.
                 MessageBox.Show(
@@ -231,40 +318,44 @@ namespace Rubberduck
             try
             {
                 var currentDomain = AppDomain.CurrentDomain;
-                currentDomain.UnhandledException += HandleAppDomainException;
+                // Unhandled exceptions (AppDomain, tasks, UI dispatcher) are logged by the diagnostics system.
+                GlobalExceptionMonitor.Install(Dispatcher.CurrentDispatcher);
                 currentDomain.AssemblyResolve += LoadFromSameFolder;
 
-                _container = new WindsorContainer().Install(new RubberduckIoCInstaller(_vbe, _addin, _initialSettings, _vbeNativeApi, _beepInterceptor));
-                
-                _app = _container.Resolve<App>();
-                _app.Startup();
+                using (var step = Lifecycle.BeginOperation("IoC container setup", LogSeverity.Debug))
+                {
+                    step.Run(() => _container = new WindsorContainer().Install(new RubberduckIoCInstaller(_vbe, _addin, _initialSettings, _vbeNativeApi, _beepInterceptor)));
+                }
+
+                using (var step = Lifecycle.BeginOperation("Component startup (App.Startup)", LogSeverity.Debug))
+                {
+                    step.Run(() =>
+                    {
+                        _app = _container.Resolve<App>();
+                        _app.Startup();
+                    });
+                }
 
                 _isInitialized = true;
             }
             catch (Exception e)
             {
-                _logger.Fatal(e, "Startup sequence threw an unexpected exception.");
+                // Logged (with the full exception chain) by the enclosing "Add-in initialization" operation.
                 throw new Exception("Rubberduck's startup sequence threw an unexpected exception. Please check the Rubberduck logs for more information and report an issue if necessary", e);
             }
         }
 
-        private void HandleAppDomainException(object sender, UnhandledExceptionEventArgs e)
+        private void ShutdownAddIn()
         {
-            var message = e.IsTerminating
-                ? "An unhandled exception occurred. The runtime is shutting down."
-                : "An unhandled exception occurred. The runtime continues running.";
-            if (e.ExceptionObject is Exception exception)
+            using (var shutdown = Lifecycle.BeginOperation("Add-in shutdown"))
             {
-                _logger.Fatal(exception, message);
-
+                ShutdownAddIn(shutdown);
             }
-            else
-            {
-                _logger.Fatal(message);
-            }
+            GlobalExceptionMonitor.Uninstall();
+            RubberduckLog.Flush();
         }
 
-        private void ShutdownAddIn()
+        private void ShutdownAddIn(OperationScope shutdown)
         {
             var currentDomain = AppDomain.CurrentDomain;
             try
@@ -297,7 +388,7 @@ namespace Rubberduck
             }
             catch (Exception e)
             {
-                _logger.Error(e);
+                shutdown.Fail(e);
                 _logger.Warn("Exception is swallowed.");
                 //throw; // <<~ uncomment to crash the process
             }
@@ -315,7 +406,7 @@ namespace Rubberduck
                 }
                 catch (Exception e)
                 {
-                    _logger.Error(e);
+                    shutdown.Fail(e);
                     _logger.Warn("Exception disposing the ComSafe has been swallowed.");
                     //throw; // <<~ uncomment to crash the process
                 }
@@ -323,7 +414,6 @@ namespace Rubberduck
                 {
                     _logger.Trace("Unregistering AppDomain handlers....");  
                     currentDomain.AssemblyResolve -= LoadFromSameFolder;
-                    currentDomain.UnhandledException -= HandleAppDomainException;
                     _logger.Trace( "Done. Main Shutdown completed. Toolwindows follow. Quack!");
                     _isInitialized = false;
                 }

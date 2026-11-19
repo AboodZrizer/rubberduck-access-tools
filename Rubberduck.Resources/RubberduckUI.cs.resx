@@ -484,7 +484,7 @@ Přejete si toto nastavení importovat do Rubberducku?</value>
     <value>multiple controls</value>
   </data>
   <data name="RubberduckFatalError" xml:space="preserve">
-    <value>Rubberduck zaznamenal chybu. Uložte vaši práci a restartujte program; jestliže máte povoleno logování, můžete log, který se nachází v: '%AppData%Roaming\Rubberduck\Logs\RubberduckLog.txt', uploadovat do nového GitHub Issue na 'https://github.com/rubberduck-vba/Rubberduck/issues/new' a reportovat jako bug.</value>
+    <value>Rubberduck zaznamenal chybu. Uložte vaši práci a restartujte program; jestliže máte povoleno logování, můžete log, který se nachází v: '%LocalAppData%\Rubberduck\Logs\Rubberduck.log', uploadovat do nového GitHub Issue na 'https://github.com/rubberduck-vba/Rubberduck/issues/new' a reportovat jako bug.</value>
   </data>
   <data name="RubberduckReloadFailure_Message" xml:space="preserve">
     <value>Nástrojová okna nebyla korektně zničena a/nebo nemohou být obnoveny; VBE nemusí být v tuto chvíli stabilní. Rubberduck se načte normálně při příští inicializaci VBE.</value>

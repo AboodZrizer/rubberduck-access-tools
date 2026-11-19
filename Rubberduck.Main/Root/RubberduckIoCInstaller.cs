@@ -526,6 +526,7 @@ namespace Rubberduck.Root
             {
                 typeof(RefreshCommandMenuItem),
                 typeof(AboutCommandMenuItem),
+                typeof(ExportDiagnosticReportCommandMenuItem),
                 typeof(SettingsCommandMenuItem),
                 typeof(InspectionResultsCommandMenuItem),
                 typeof(UnitTestingParentMenu),

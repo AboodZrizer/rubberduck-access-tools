@@ -104,16 +104,40 @@ namespace Rubberduck
             }
         }
 
+        /// <summary>
+        /// Earlier versions switched logging Off automatically after the first run. That level was never chosen
+        /// by the user (UserEditedLogLevel is false), so it is migrated once to Info; an explicit Off is kept.
+        /// </summary>
+        private void MigrateAutomaticallyDisabledLogging()
+        {
+            var general = _config.UserSettings.GeneralSettings;
+            if (general.UserEditedLogLevel || general.MinimumLogLevel != LogLevel.Off.Ordinal)
+            {
+                return;
+            }
+
+            general.MinimumLogLevel = LogLevel.Info.Ordinal;
+            try
+            {
+                _configService.Save(_config);
+                Logger.Info("Logging level migrated from automatic 'Off' to 'Info'. Choose 'Off' in the settings to disable logging.");
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn(exception, "Could not save the migrated logging level.");
+            }
+        }
+
         private void UpdateLoggingLevel()
         {
             LogLevelHelper.SetMinimumLogLevel(LogLevel.FromOrdinal(_config.UserSettings.GeneralSettings.MinimumLogLevel));
         }
 
         /// <summary>
-        /// Ensure that log level is changed to "none" after a successful
-        /// run of Rubberduck for first time. By default, we ship with 
-        /// log level set to Trace (0) but once it's installed and has
-        /// ran without problem, it should be set to None (6)
+        /// Ensure that log level is reduced after a successful first run of Rubberduck.
+        /// By default, we ship with log level set to Trace (0); once it has run without problem
+        /// it is set to Info (2), so lifecycle events and errors keep being recorded (redacted,
+        /// asynchronously, with size-limited rotation) for diagnostics. Users can still choose Off.
         /// </summary>
         private void UpdateLoggingLevelOnShutdown()
         {
@@ -123,7 +147,7 @@ namespace Rubberduck
                 return;
             }
 
-            _config.UserSettings.GeneralSettings.MinimumLogLevel = LogLevel.Off.Ordinal;
+            _config.UserSettings.GeneralSettings.MinimumLogLevel = LogLevel.Info.Ordinal;
             _configService.Save(_config);
         }
 
@@ -134,6 +158,7 @@ namespace Rubberduck
             ApplyCultureConfig();
 
             LogRubberduckStart();
+            MigrateAutomaticallyDisabledLogging();
             UpdateLoggingLevel();
             
             CheckForLegacyIndenterSettings();

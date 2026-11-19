@@ -123,6 +123,16 @@
   <data name="RubberduckMenu_About" xml:space="preserve">
     <value>&amp;About...</value>
   </data>
+  <data name="RubberduckMenu_ExportDiagnosticReport" xml:space="preserve">
+    <value>Export &amp;Diagnostic Report...</value>
+  </data>
+  <data name="DiagnosticReport_Exported" xml:space="preserve">
+    <value>Diagnostic report exported (sensitive data redacted):
+{0}</value>
+  </data>
+  <data name="DiagnosticReport_ExportFailed" xml:space="preserve">
+    <value>The diagnostic report could not be exported. See the Rubberduck log for details.</value>
+  </data>
   <data name="RubberduckMenu_CodeExplorer" xml:space="preserve">
     <value>&amp;Code Explorer</value>
   </data>
