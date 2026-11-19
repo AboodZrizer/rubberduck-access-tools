@@ -11,6 +11,7 @@ using Rubberduck.UI;
 using Rubberduck.UI.Command.MenuItems;
 using Rubberduck.UI.Command.MenuItems.CommandBars;
 using Rubberduck.UI.Command.MenuItems.ParentMenus;
+using Rubberduck.UI.Tabs;
 
 namespace Rubberduck
 {
@@ -20,15 +21,23 @@ namespace Rubberduck
         private readonly IParseCoordinator _parser;
         private readonly ISelectionChangeService _selectionService;
         private readonly RubberduckCommandBar _stateBar;
+        private readonly EditingCommandBar _editingBar;
 
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
-        public AppMenu(IEnumerable<IParentMenuItem> menus, IParseCoordinator parser, ISelectionChangeService selectionService, RubberduckCommandBar stateBar)
+        private readonly ModuleTabsCommandBar _tabsBar;
+        private readonly ICodeWindowTracker _codeWindowTracker;
+
+        public AppMenu(IEnumerable<IParentMenuItem> menus, IParseCoordinator parser, ISelectionChangeService selectionService, RubberduckCommandBar stateBar,
+            EditingCommandBar editingBar, ModuleTabsCommandBar tabsBar, ICodeWindowTracker codeWindowTracker)
         {
             _menus = menus.ToList();
             _parser = parser;
             _selectionService = selectionService;
             _stateBar = stateBar;
+            _editingBar = editingBar;
+            _tabsBar = tabsBar;
+            _codeWindowTracker = codeWindowTracker;
 
             _parser.State.StateChanged += OnParserStateChanged;
             _selectionService.SelectedDeclarationChanged += OnSelectedDeclarationChange;
@@ -37,7 +46,34 @@ namespace Rubberduck
         public void Initialize()
         {
             InitializeRubberduckCommandBar();
+            InitializeEditingCommandBar();
+            InitializeModuleTabs();
             InitializeRubberduckMenus();
+        }
+
+        private void InitializeModuleTabs()
+        {
+            try
+            {
+                _tabsBar?.Initialize();
+            }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, $"Initializing the {ModuleTabsCommandBar.ToolbarName} toolbar failed.");
+            }
+        }
+
+        private void InitializeEditingCommandBar()
+        {
+            try
+            {
+                _editingBar?.Initialize();
+            }
+            catch (Exception exception)
+            {
+                // The editing toolbar is optional: never fail the add-in's initialization because of it.
+                _logger.Error(exception, $"Initializing the {EditingCommandBar.ToolbarName} toolbar failed.");
+            }
         }
 
         private void InitializeRubberduckCommandBar()
@@ -118,6 +154,7 @@ namespace Rubberduck
             {
                 _stateBar.Localize();
                 _stateBar.SetStatusLabelCaption(_parser.State.Status);
+                _editingBar?.Localize();
             }
             catch (Exception exception)
             {
@@ -157,6 +194,26 @@ namespace Rubberduck
 
             _parser.State.StateChanged -= OnParserStateChanged;
             _selectionService.SelectedDeclarationChanged -= OnSelectedDeclarationChange;
+
+            try
+            {
+                _editingBar?.Dispose();
+            }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, $"Removing the {EditingCommandBar.ToolbarName} toolbar failed.");
+            }
+
+            try
+            {
+                // Stop polling before the toolbar goes away and before the VBE wrappers are released.
+                _codeWindowTracker?.Dispose();
+                _tabsBar?.Dispose();
+            }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, $"Removing the {ModuleTabsCommandBar.ToolbarName} toolbar failed.");
+            }
 
             RemoveMenus();
         }

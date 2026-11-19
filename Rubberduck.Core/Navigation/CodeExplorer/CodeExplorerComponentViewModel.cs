@@ -57,11 +57,41 @@ namespace Rubberduck.Navigation.CodeExplorer
 
         public override void Synchronize(ref List<Declaration> updated)
         {
-            base.Synchronize(ref updated);
-            if (Declaration is null)
+            if (Declaration is null || updated is null)
             {
+                base.Synchronize(ref updated);
                 return;
             }
+
+            // A component and its members only ever match declarations of their own module (the match criteria include the
+            // qualified name). Synchronizing against the module's declarations instead of the whole folder's list turns the
+            // per-node linear searches from O(members x all declarations) into O(members x module declarations); for a
+            // 250-module project that was minutes on the parser thread (see PERFORMANCE_REPORT.md, finding P4).
+            var module = Declaration.QualifiedModuleName;
+            var own = new List<Declaration>();
+            var rest = new List<Declaration>(updated.Count);
+            foreach (var declaration in updated)
+            {
+                if (declaration != null && declaration.QualifiedModuleName.Equals(module))
+                {
+                    own.Add(declaration);
+                }
+                else
+                {
+                    rest.Add(declaration);
+                }
+            }
+
+            base.Synchronize(ref own);
+            if (Declaration is null)
+            {
+                // No longer present: as before, the caller's list is left untouched.
+                return;
+            }
+
+            // As before (AddNewChildren removes every declaration of the module from the list), the module's
+            // declarations are consumed.
+            updated = rest;
 
             // Document modules might have had the underlying COM object renamed since the last reparse. Let's check...
             SetName();

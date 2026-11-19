@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using Rubberduck.InternalApi.Extensions;
 using Rubberduck.Parsing.Symbols;
@@ -67,11 +67,11 @@ namespace Rubberduck.Parsing.VBA.ReferenceManagement
 
     public class ConcurrentFailedResolutionStore : IMutableFailedResolutionStore
     {
-        private readonly ConcurrentBag<UnboundMemberDeclaration> _unresolvedMemberDeclarations = new ConcurrentBag<UnboundMemberDeclaration>();
-        private readonly ConcurrentBag<IdentifierReference> _unboundDefaultMemberAccesses = new ConcurrentBag<IdentifierReference>();
-        private readonly ConcurrentBag<IdentifierReference> _failedLetCoercions = new ConcurrentBag<IdentifierReference>();
-        private readonly ConcurrentBag<IdentifierReference> _failedProcedureCoercions = new ConcurrentBag<IdentifierReference>();
-        private readonly ConcurrentBag<IdentifierReference> _failedIndexedDefaultMemberResolutions = new ConcurrentBag<IdentifierReference>();
+        private readonly ConcurrentQueue<UnboundMemberDeclaration> _unresolvedMemberDeclarations = new ConcurrentQueue<UnboundMemberDeclaration>();
+        private readonly ConcurrentQueue<IdentifierReference> _unboundDefaultMemberAccesses = new ConcurrentQueue<IdentifierReference>();
+        private readonly ConcurrentQueue<IdentifierReference> _failedLetCoercions = new ConcurrentQueue<IdentifierReference>();
+        private readonly ConcurrentQueue<IdentifierReference> _failedProcedureCoercions = new ConcurrentQueue<IdentifierReference>();
+        private readonly ConcurrentQueue<IdentifierReference> _failedIndexedDefaultMemberResolutions = new ConcurrentQueue<IdentifierReference>();
 
         public IReadOnlyCollection<UnboundMemberDeclaration> UnresolvedMemberDeclarations => _unresolvedMemberDeclarations;
         public IReadOnlyCollection<IdentifierReference> UnboundDefaultMemberAccesses => _unboundDefaultMemberAccesses;
@@ -81,27 +81,27 @@ namespace Rubberduck.Parsing.VBA.ReferenceManagement
 
         public void AddUnresolvedMemberDeclaration(UnboundMemberDeclaration unresolvedMemberDeclaration)
         {
-            _unresolvedMemberDeclarations.Add(unresolvedMemberDeclaration);
+            _unresolvedMemberDeclarations.Enqueue(unresolvedMemberDeclaration);
         }
 
         public void AddUnboundDefaultMemberAccess(IdentifierReference unboundDefaultMemberAccess)
         {
-            _unboundDefaultMemberAccesses.Add(unboundDefaultMemberAccess);
+            _unboundDefaultMemberAccesses.Enqueue(unboundDefaultMemberAccess);
         }
 
         public void AddFailedLetCoercion(IdentifierReference failedLetCoercion)
         {
-            _failedLetCoercions.Add(failedLetCoercion);
+            _failedLetCoercions.Enqueue(failedLetCoercion);
         }
 
         public void AddFailedProcedureCoercion(IdentifierReference failedProcedureCoercion)
         {
-            _failedProcedureCoercions.Add(failedProcedureCoercion);
+            _failedProcedureCoercions.Enqueue(failedProcedureCoercion);
         }
 
         public void AddFailedIndexedDefaultMemberResolution(IdentifierReference failedIndexedDefaultMemberResolution)
         {
-            _failedIndexedDefaultMemberResolutions.Add(failedIndexedDefaultMemberResolution);
+            _failedIndexedDefaultMemberResolutions.Enqueue(failedIndexedDefaultMemberResolution);
         }
     }
 }

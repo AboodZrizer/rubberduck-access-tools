@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
@@ -64,7 +64,7 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
             token.ThrowIfCancellationRequested();
 
             state.OnStatusMessageUpdate(CodeAnalysisUI.CodeInspections_Inspecting);
-            var allIssues = new ConcurrentBag<IInspectionResult>();
+            var allIssues = new ConcurrentQueue<IInspectionResult>();
             token.ThrowIfCancellationRequested();
 
             var config = _configService.Read();
@@ -154,7 +154,7 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
         }
 
         private static void RunInspectionsInParallel(IEnumerable<IInspection> inspectionsToRun,
-            ConcurrentBag<IInspectionResult> allIssues, CancellationToken token)
+            ConcurrentQueue<IInspectionResult> allIssues, CancellationToken token)
         {
             var options = new ParallelOptions
             {
@@ -168,7 +168,7 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
             );
         }
 
-        private static void RunInspection(IInspection inspection, ConcurrentBag<IInspectionResult> allIssues, CancellationToken token)
+        private static void RunInspection(IInspection inspection, ConcurrentQueue<IInspectionResult> allIssues, CancellationToken token)
         {
             try
             {
@@ -178,7 +178,7 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
 
                 foreach (var inspectionResult in inspectionResults)
                 {
-                    allIssues.Add(inspectionResult);
+                    allIssues.Enqueue(inspectionResult);
                 }
             }
             catch (OperationCanceledException)

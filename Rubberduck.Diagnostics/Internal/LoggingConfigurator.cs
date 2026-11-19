@@ -91,6 +91,11 @@ namespace Rubberduck.Diagnostics.Internal
             var rule = new LoggingRule("*", fileTarget);
             config.LoggingRules.Add(rule);
 
+            // In-memory copy of recent entries for the Activity panel (bounded, same level and redaction as the file).
+            var recent = new RecentEntriesTarget();
+            config.AddTarget(recent);
+            rule.Targets.Add(recent);
+
             if (options.WriteToDebugger)
             {
                 var debugger = new OutputDebugStringTarget(DebuggerTargetName) { Layout = TextLayout };

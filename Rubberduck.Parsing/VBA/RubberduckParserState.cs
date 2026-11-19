@@ -338,6 +338,27 @@ namespace Rubberduck.Parsing.VBA
         public event EventHandler<ParserStateEventArgs> StateChanged;
 
         private int _stateChangedInvocations;
+        private const int SlowStateChangedHandlerMs = 1000;
+
+        /// <summary>
+        /// Invokes the subscribers one by one (same order and same stop-on-exception semantics as a multicast invoke)
+        /// and logs any subscriber that blocks the parser for longer than <see cref="SlowStateChangedHandlerMs"/>,
+        /// e.g. one waiting for a busy UI thread.
+        /// </summary>
+        private static void InvokeTimed(EventHandler<ParserStateEventArgs> handlers, object requestor, ParserStateEventArgs args)
+        {
+            foreach (EventHandler<ParserStateEventArgs> subscriber in handlers.GetInvocationList())
+            {
+                var watch = Stopwatch.StartNew();
+                subscriber(requestor, args);
+                watch.Stop();
+                if (watch.ElapsedMilliseconds > SlowStateChangedHandlerMs)
+                {
+                    Logger.Warn($"Slow parser state handler: {subscriber.Method.DeclaringType?.Name}.{subscriber.Method.Name} took {watch.ElapsedMilliseconds}ms for state '{args.State}'.");
+                }
+            }
+        }
+
         private void OnStateChanged(object requestor, CancellationToken token, ParserState state, ParserState oldStatus)
         {
             Interlocked.Increment(ref _stateChangedInvocations);
@@ -350,7 +371,7 @@ namespace Rubberduck.Parsing.VBA
                 try
                 {
                     var args = new ParserStateEventArgs(state, oldStatus, token);
-                    highPriorityHandler.Invoke(requestor, args);
+                    InvokeTimed(highPriorityHandler, requestor, args);
                 }
                 catch (OperationCanceledException cancellation)
                 {
@@ -370,7 +391,7 @@ namespace Rubberduck.Parsing.VBA
                 try
                 {
                     var args = new ParserStateEventArgs(state, oldStatus, token);
-                    handler.Invoke(requestor, args);
+                    InvokeTimed(handler, requestor, args);
                 }
                 catch (OperationCanceledException cancellation)
                 {

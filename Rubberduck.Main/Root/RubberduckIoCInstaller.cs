@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -47,6 +47,7 @@ using Rubberduck.UI.Command.MenuItems.CommandBars;
 using Rubberduck.UI.Command.MenuItems.ParentMenus;
 using Rubberduck.UI.Controls;
 using Rubberduck.UI.Settings;
+using Rubberduck.UI.Tabs;
 using Rubberduck.UI.UnitTesting;
 using Rubberduck.UnitTesting;
 using Rubberduck.VBEditor;
@@ -182,6 +183,8 @@ namespace Rubberduck.Root
             RegisterParentMenus(container);
 
             RegisterRubberduckCommandBar(container);
+            RegisterEditingCommandBar(container);
+            RegisterModuleTabs(container);
             RegisterRubberduckMenu(container);
             RegisterCodePaneContextMenu(container);
             RegisterFormDesignerContextMenu(container);
@@ -688,6 +691,38 @@ namespace Rubberduck.Root
                 .OnCreate((kernel, item) => item.Parent = kernel.Resolve<ICommandBars>()));
         }
 
+        private void RegisterEditingCommandBar(IWindsorContainer container)
+        {
+            container.Register(Component.For<EditingCommandBar>()
+                .LifestyleTransient()
+                .DependsOn(Dependency.OnComponentCollection<IEnumerable<ICommandMenuItem>>(EditingCommandBarItems()))
+                .OnCreate((kernel, item) => item.Parent = kernel.Resolve<ICommandBars>()));
+        }
+
+        private void RegisterModuleTabs(IWindsorContainer container)
+        {
+            // One tracker per add-in instance (= per host process); shared by the tab toolbar and the dock panels.
+            container.Register(Component.For<ICodeWindowTracker>()
+                .ImplementedBy<CodeWindowTracker>()
+                .LifestyleSingleton());
+            container.Register(Component.For<ModuleTabsCommandBar>()
+                .LifestyleSingleton());
+        }
+
+        private static Type[] EditingCommandBarItems()
+        {
+            return new[]
+            {
+                typeof(VbeIndentToolbarItem),
+                typeof(VbeOutdentToolbarItem),
+                typeof(VbeCommentBlockToolbarItem),
+                typeof(VbeUncommentBlockToolbarItem),
+                typeof(SmartIndentProcedureToolbarItem),
+                typeof(SmartIndentModuleToolbarItem),
+                typeof(NoIndentAnnotationToolbarItem)
+            };
+        }
+
         private Type[] RubberduckCommandBarItems()
         {
             var types = new List<Type>
@@ -818,7 +853,10 @@ namespace Rubberduck.Root
                 typeof(TestExplorerCommandMenuItem),
                 typeof(CodeExplorerCommandMenuItem),
                 typeof(CodeMetricsCommandMenuItem),
-                typeof(ToDoExplorerCommandMenuItem)
+                typeof(ToDoExplorerCommandMenuItem),
+                typeof(Rubberduck.UI.DockPanels.NavigatorPanelCommandMenuItem),
+                typeof(Rubberduck.UI.DockPanels.OpenModulesPanelCommandMenuItem),
+                typeof(Rubberduck.UI.DockPanels.ActivityPanelCommandMenuItem)
             };
 
             return items.ToArray();

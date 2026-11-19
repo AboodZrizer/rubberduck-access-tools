@@ -13,6 +13,12 @@ namespace Rubberduck.InternalApi.Extensions
         }
 
         public static IEnumerable<TValue> AllValues<TKey, TValue>(
+            this ConcurrentDictionary<TKey, ConcurrentQueue<TValue>> source)
+        {
+            return source.SelectMany(item => item.Value).ToList();
+        }
+
+        public static IEnumerable<TValue> AllValues<TKey, TValue>(
             this IDictionary<TKey, IList<TValue>> source)
         {
             return source.SelectMany(item => item.Value).ToList();

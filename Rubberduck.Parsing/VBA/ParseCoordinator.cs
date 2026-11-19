@@ -104,6 +104,8 @@ namespace Rubberduck.Parsing.VBA
             BeginParse(sender);
         }
 
+        private int _lastParsedModuleCount;
+
         private void ParseCancellationRequested(object requestor, EventArgs e)
         {
             lock (CancellationSyncObject)
@@ -489,7 +491,13 @@ namespace Rubberduck.Parsing.VBA
                     ParsingSuspendLock.ExitReadLock();
                 }
             }
-            if (watch != null) Logger.Info("Parsing run on thread {0} completed in {1}ms.", Thread.CurrentThread.ManagedThreadId, watch.ElapsedMilliseconds);
+            if (watch != null)
+            {
+                // Memory figures are cheap to read (no collection is forced) and make parse-related growth visible in logs.
+                Logger.Info("Parsing run on thread {0} completed in {1}ms. Modules parsed: {2}; managed heap: {3} MB; GC gen0/1/2: {4}/{5}/{6}.",
+                    Thread.CurrentThread.ManagedThreadId, watch.ElapsedMilliseconds, _lastParsedModuleCount,
+                    GC.GetTotalMemory(false) / (1024 * 1024), GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
+            }
         }
 
         protected void ParseAllInternal(object requestor, CancellationToken token)
@@ -564,6 +572,7 @@ namespace Rubberduck.Parsing.VBA
 
             var newProjects = NewProjects(projectIds);
 
+            _lastParsedModuleCount = toParse.Count;
             ExecuteCommonParseActivities(toParse.AsReadOnly(), toReResolveReferences, newProjects, token);
 
             lock (_changeCacheLockObject)

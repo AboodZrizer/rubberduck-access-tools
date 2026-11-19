@@ -30,7 +30,7 @@ namespace Rubberduck.Parsing.VBA.DeclarationCaching
 
         private readonly IReadOnlyDictionary<QualifiedModuleName, IFailedResolutionStore> _failedResolutionStores;
         private readonly ConcurrentDictionary<QualifiedModuleName, IMutableFailedResolutionStore> _newFailedResolutionStores;
-        private readonly ConcurrentDictionary<(QualifiedMemberName memberName, DeclarationType declarationType), ConcurrentBag<Declaration>> _newUndeclared;
+        private readonly ConcurrentDictionary<(QualifiedMemberName memberName, DeclarationType declarationType), ConcurrentQueue<Declaration>> _newUndeclared;
 
         private IDictionary<QualifiedModuleName,IDictionary<int, List<IParseTreeAnnotation>>> _annotations;
         private readonly IReadOnlyDictionary<QualifiedModuleName, LogicalLineStore> _logicalLines;
@@ -80,7 +80,7 @@ namespace Rubberduck.Parsing.VBA.DeclarationCaching
             _logicalLines = logicalLines;
 
             _newFailedResolutionStores = new ConcurrentDictionary<QualifiedModuleName, IMutableFailedResolutionStore>();
-            _newUndeclared = new ConcurrentDictionary<(QualifiedMemberName memberName, DeclarationType declarationType), ConcurrentBag<Declaration>>();
+            _newUndeclared = new ConcurrentDictionary<(QualifiedMemberName memberName, DeclarationType declarationType), ConcurrentQueue<Declaration>>();
 
             var collectionConstructionActions = CollectionConstructionActions(declarations, annotations);
             ExecuteCollectionConstructionActions(collectionConstructionActions);
@@ -279,7 +279,7 @@ namespace Rubberduck.Parsing.VBA.DeclarationCaching
             return handlersByWithEventsField;
         }
 
-        //This does not need a lock because enumerators over a ConcurrentBag uses a snapshot.    
+        //This does not need a lock because enumerators over a ConcurrentQueue use a snapshot.    
         public IEnumerable<Declaration> FreshUndeclared => _newUndeclared.AllValues();
         public IReadOnlyDictionary<QualifiedModuleName, IFailedResolutionStore> FreshFailedResolutionStores => _newFailedResolutionStores.ToDictionary(kvp => kvp.Key, kvp => (IFailedResolutionStore)new FailedResolutionStore(kvp.Value));
 
@@ -1114,7 +1114,7 @@ namespace Rubberduck.Parsing.VBA.DeclarationCaching
             var hasUndeclared = _newUndeclared.ContainsKey(enclosingScope);
             if (hasUndeclared)
             {
-                ConcurrentBag<Declaration> undeclared;
+                ConcurrentQueue<Declaration> undeclared;
                 while (!_newUndeclared.TryGetValue(enclosingScope, out undeclared))
                 {
                     _newUndeclared.TryGetValue(enclosingScope, out undeclared);
@@ -1124,11 +1124,11 @@ namespace Rubberduck.Parsing.VBA.DeclarationCaching
                 {
                     return inScopeUndeclared;
                 }
-                undeclared.Add(undeclaredLocal);
+                undeclared.Enqueue(undeclaredLocal);
             }
             else
             {
-                _newUndeclared.TryAdd(enclosingScope, new ConcurrentBag<Declaration> { undeclaredLocal });
+                _newUndeclared.TryAdd(enclosingScope, new ConcurrentQueue<Declaration>(new[] { undeclaredLocal }));
             }
             return undeclaredLocal;
         }
@@ -1297,7 +1297,7 @@ namespace Rubberduck.Parsing.VBA.DeclarationCaching
             }
 
             var item = new Declaration(qualifiedName, hostApp, hostApp, Tokens.Variant, string.Empty, false, false, Accessibility.Global, DeclarationType.BracketedExpression, context, null, context.GetSelection(), true, null);
-            _newUndeclared.TryAdd(undeclaredScope, new ConcurrentBag<Declaration> { item });
+            _newUndeclared.TryAdd(undeclaredScope, new ConcurrentQueue<Declaration>(new[] { item }));
             return item;
         }
 

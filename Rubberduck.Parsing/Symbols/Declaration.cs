@@ -272,8 +272,8 @@ namespace Rubberduck.Parsing.Symbols
         public ParserRuleContext Context { get; }
         public ParserRuleContext AttributesPassContext { get; }
 
-        private ConcurrentDictionary<IdentifierReference, int> _references = new ConcurrentDictionary<IdentifierReference, int>();
-        public IEnumerable<IdentifierReference> References => _references.Keys;
+        private readonly LazyReferenceSet<IdentifierReference> _references = new LazyReferenceSet<IdentifierReference>();
+        public IEnumerable<IdentifierReference> References => _references.Items;
 
         protected IEnumerable<IParseTreeAnnotation> _annotations;
         public IEnumerable<IParseTreeAnnotation> Annotations => _annotations ?? new List<IParseTreeAnnotation>();
@@ -386,19 +386,6 @@ namespace Rubberduck.Parsing.Symbols
             bool isReDim = false
             )
         {
-            var oldReference = _references.FirstOrDefault(r =>
-                r.Key.QualifiedModuleName == module &&
-                // ReSharper disable once PossibleUnintendedReferenceComparison
-                r.Key.ParentScoping == scope &&
-                // ReSharper disable once PossibleUnintendedReferenceComparison
-                r.Key.ParentNonScoping == parent &&
-                r.Key.IdentifierName == identifier &&
-                r.Key.Selection == selection);
-            if (oldReference.Key != null)
-            {
-                _references.TryRemove(oldReference.Key, out _);
-            }
-
             var newReference = new IdentifierReference(
                 module,
                 scope,
@@ -419,7 +406,23 @@ namespace Rubberduck.Parsing.Symbols
                 isInnerRecursiveDefaultMemberAccess,
                 qualifyingReference,
                 isReDim);
-            _references.AddOrUpdate(newReference, 1, (key, value) => 1);
+
+            // A reference to the same location replaces the previous one. References stored here are equal when module,
+            // selection and referenced declaration match, so the only candidate is found by hash lookup instead of the
+            // former linear scan over all references (quadratic for heavily used members). The replacement criteria are unchanged.
+            if (_references.TryGetStored(newReference, out var oldReference)
+                && oldReference.QualifiedModuleName == module
+                // ReSharper disable once PossibleUnintendedReferenceComparison
+                && oldReference.ParentScoping == scope
+                // ReSharper disable once PossibleUnintendedReferenceComparison
+                && oldReference.ParentNonScoping == parent
+                && oldReference.IdentifierName == identifier
+                && oldReference.Selection == selection)
+            {
+                _references.TryRemove(oldReference);
+            }
+
+            _references.AddOrKeep(newReference);
             return newReference;
         }
 
@@ -533,7 +536,8 @@ namespace Rubberduck.Parsing.Symbols
             }
         }
 
-        private readonly IReadOnlyList<DeclarationType> _neverArray = new[]
+        // Shared by all declarations: this constant list used to be allocated once per declaration instance.
+        private static readonly IReadOnlyList<DeclarationType> _neverArray = new[]
         {
             DeclarationType.ClassModule,
             DeclarationType.Control,
@@ -657,12 +661,12 @@ namespace Rubberduck.Parsing.Symbols
 
         public virtual void ClearReferences()
         {
-            _references = new ConcurrentDictionary<IdentifierReference, int>();
+            _references.Clear();
         }
 
         public virtual void RemoveReferencesFrom(IReadOnlyCollection<QualifiedModuleName> modulesByWhichToRemoveReferences)
         {
-            _references = new ConcurrentDictionary<IdentifierReference, int>(_references.Where(reference => !modulesByWhichToRemoveReferences.Contains(reference.Key.QualifiedModuleName)));
+            _references.RetainWhere(reference => !modulesByWhichToRemoveReferences.Contains(reference.QualifiedModuleName));
         }
     }
 }

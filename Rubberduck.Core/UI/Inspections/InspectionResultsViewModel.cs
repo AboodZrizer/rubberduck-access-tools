@@ -191,7 +191,7 @@ namespace Rubberduck.UI.Inspections
             _runInspectionsOnReparse = e.RunInspectionsOnReparse;
         }
 
-        private readonly ObservableCollection<IInspectionResult> _results = new ObservableCollection<IInspectionResult>();
+        private readonly BulkObservableCollection<IInspectionResult> _results = new BulkObservableCollection<IInspectionResult>();
 
         public ICollectionView Results { get; }
 
@@ -506,18 +506,15 @@ namespace Rubberduck.UI.Inspections
             }
 
             stopwatch.Stop();
-            Logger.Trace("Returned {0} inspection results in {1}ms", results.Count, stopwatch.ElapsedMilliseconds);
+            Logger.Info("Inspections returned {0} results in {1}ms.", results.Count, stopwatch.ElapsedMilliseconds);
 
             _uiDispatcher.Invoke(() =>
             {
                 stopwatch = Stopwatch.StartNew();
                 try
                 {
-                    _results.Clear();
-                    foreach (var result in results)
-                    {
-                        _results.Add(result);
-                    }
+                    // One Reset instead of one notification per result: the sorted/grouped view is rebuilt once.
+                    _results.ReplaceAll(results);
                     Results.Refresh();
                 }
                 catch (Exception exception)
@@ -533,7 +530,7 @@ namespace Rubberduck.UI.Inspections
                 }
 
                 stopwatch.Stop();
-                Logger.Trace("Rendering completed in {0}ms", stopwatch.ElapsedMilliseconds);
+                Logger.Info("Inspection results rendered on the UI thread in {0}ms.", stopwatch.ElapsedMilliseconds);
             });
         }
 
@@ -541,10 +538,7 @@ namespace Rubberduck.UI.Inspections
         {
             _uiDispatcher.Invoke(() =>
             {
-                foreach (var staleResult in staleResults)
-                {
-                    _results.Remove(staleResult);
-                }
+                _results.RemoveAll(staleResults);
                 Results.Refresh();
             });
         }

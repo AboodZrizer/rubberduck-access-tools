@@ -43,6 +43,12 @@ namespace Rubberduck.UI
 
         public UserControl UserControl { get; }
 
+        /// <summary>The VBE tool window hosting <see cref="UserControl"/>.</summary>
+        protected IWindow ToolWindow => _window;
+
+        /// <summary>The VBE this tool window belongs to.</summary>
+        protected IVBE Vbe => _vbe;
+
         private object _userControlObject;
         private readonly IVBE _vbe;
 

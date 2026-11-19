@@ -1,4 +1,4 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using Rubberduck.Parsing.ComReflection;
@@ -22,7 +22,7 @@ namespace Rubberduck.Parsing.VBA.ComReferenceLoading
         { }
 
 
-        protected override void LoadReferences(IEnumerable<ReferenceInfo> referencesToLoad, ConcurrentBag<ReferenceInfo> unmapped, CancellationToken token)
+        protected override void LoadReferences(IEnumerable<ReferenceInfo> referencesToLoad, ConcurrentQueue<ReferenceInfo> unmapped, CancellationToken token)
         {
             foreach (var reference in referencesToLoad)
             {

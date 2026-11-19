@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using IOException = System.IO.IOException;
@@ -66,7 +66,7 @@ namespace Rubberduck.Parsing.VBA.ComReferenceLoading
         public IReadOnlyCollection<ReferencePriorityMap> ProjectReferences => _projectReferences.Values.AsReadOnly();
 
 
-        protected abstract void LoadReferences(IEnumerable<ReferenceInfo> referencesToLoad, ConcurrentBag<ReferenceInfo> unmapped, CancellationToken token);
+        protected abstract void LoadReferences(IEnumerable<ReferenceInfo> referencesToLoad, ConcurrentQueue<ReferenceInfo> unmapped, CancellationToken token);
 
 
         public void SyncComReferences(CancellationToken token)
@@ -81,7 +81,7 @@ namespace Rubberduck.Parsing.VBA.ComReferenceLoading
             _referencesAffectedByPriorityChanges.Clear();
             RefreshReferencedByProjectId();
 
-            var unmapped = new ConcurrentBag<ReferenceInfo>();
+            var unmapped = new ConcurrentQueue<ReferenceInfo>();
 
             var referencesByProjectId = ReferencedByProjectId();
             var referencesToLoad = GetReferencesToLoadAndSaveReferencePriority(referencesByProjectId, oldProjectReferences);
@@ -329,7 +329,7 @@ namespace Rubberduck.Parsing.VBA.ComReferenceLoading
             return QualifiedModuleName.GetProjectId(reference);
         }
 
-        protected void LoadReference(ReferenceInfo reference, ConcurrentBag<ReferenceInfo> unmapped)
+        protected void LoadReference(ReferenceInfo reference, ConcurrentQueue<ReferenceInfo> unmapped)
         {
             if (Thread.CurrentThread.IsBackground && Thread.CurrentThread.Name == null)
             {
@@ -347,7 +347,7 @@ namespace Rubberduck.Parsing.VBA.ComReferenceLoading
             }
             catch (Exception exception)
             {
-                unmapped.Add(reference);
+                unmapped.Enqueue(reference);
                 Logger.Warn($"Types were not loaded from referenced type library '{reference.Name}'.");
                 Logger.Error(exception);
             }

@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using Rubberduck.VBEditor;
 using Rubberduck.VBEditor.SafeComWrappers.Abstract;
@@ -26,7 +26,7 @@ namespace Rubberduck.Parsing.VBA
             var options = new ParallelOptions();
             options.MaxDegreeOfParallelism = _maxDegreeOfQMNCreationParallelism;
 
-            var modules = new ConcurrentBag<QualifiedModuleName>();
+            var modules = new ConcurrentQueue<QualifiedModuleName>();
             foreach (var project in Projects.Select(tpl => tpl.Project))
             {
                 using (var components = project.VBComponents)
@@ -37,7 +37,7 @@ namespace Rubberduck.Parsing.VBA
                         {
                             using (component)
                             {
-                                modules.Add(component.QualifiedModuleName);
+                                modules.Enqueue(component.QualifiedModuleName);
                             }
                         }
                     );

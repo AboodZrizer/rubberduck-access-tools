@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
@@ -27,7 +27,7 @@ namespace Rubberduck.Parsing.VBA.ComReferenceLoading
         { }
 
 
-        protected override void LoadReferences(IEnumerable<ReferenceInfo> referencesToLoad, ConcurrentBag<ReferenceInfo> unmapped, CancellationToken token)
+        protected override void LoadReferences(IEnumerable<ReferenceInfo> referencesToLoad, ConcurrentQueue<ReferenceInfo> unmapped, CancellationToken token)
         {
             var referenceLoadingTaskScheduler = ThrottledTaskScheduler(_maxReferenceLoadingConcurrency);
 

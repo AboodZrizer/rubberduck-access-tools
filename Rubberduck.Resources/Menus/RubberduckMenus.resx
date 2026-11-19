@@ -126,6 +126,39 @@
   <data name="RubberduckMenu_ExportDiagnosticReport" xml:space="preserve">
     <value>Export &amp;Diagnostic Report...</value>
   </data>
+  <data name="EditingToolbar_Indent" xml:space="preserve">
+    <value>Indent selected lines</value>
+  </data>
+  <data name="EditingToolbar_Outdent" xml:space="preserve">
+    <value>Outdent selected lines</value>
+  </data>
+  <data name="EditingToolbar_CommentBlock" xml:space="preserve">
+    <value>Comment selected lines</value>
+  </data>
+  <data name="EditingToolbar_UncommentBlock" xml:space="preserve">
+    <value>Uncomment selected lines</value>
+  </data>
+  <data name="EditingToolbar_SmartIndentProcedure" xml:space="preserve">
+    <value>Smart Indent current procedure (Rubberduck)</value>
+  </data>
+  <data name="EditingToolbar_SmartIndentModule" xml:space="preserve">
+    <value>Smart Indent current module (Rubberduck)</value>
+  </data>
+  <data name="EditingToolbar_NoIndentAnnotation" xml:space="preserve">
+    <value>Exclude module from Smart Indent: add '@NoIndent (Rubberduck)</value>
+  </data>
+  <data name="WindowMenu_NavigatorPanel" xml:space="preserve">
+    <value>&amp;Navigator Panel</value>
+  </data>
+  <data name="WindowMenu_OpenModulesPanel" xml:space="preserve">
+    <value>&amp;Open Modules Panel</value>
+  </data>
+  <data name="WindowMenu_ActivityPanel" xml:space="preserve">
+    <value>&amp;Activity Panel</value>
+  </data>
+  <data name="ModuleTabs_CloseActive" xml:space="preserve">
+    <value>Close the active code window</value>
+  </data>
   <data name="DiagnosticReport_Exported" xml:space="preserve">
     <value>Diagnostic report exported (sensitive data redacted):
 {0}</value>

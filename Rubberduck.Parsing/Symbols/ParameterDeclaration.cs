@@ -124,8 +124,8 @@ namespace Rubberduck.Parsing.Symbols
         public bool IsParamArray { get; set; }
         public string DefaultValue { get; set; } = string.Empty;
 
-        private ConcurrentDictionary<ArgumentReference, int> _argumentReferences = new ConcurrentDictionary<ArgumentReference, int>();
-        public IEnumerable<ArgumentReference> ArgumentReferences => _argumentReferences.Keys;
+        private readonly LazyReferenceSet<ArgumentReference> _argumentReferences = new LazyReferenceSet<ArgumentReference>();
+        public IEnumerable<ArgumentReference> ArgumentReferences => _argumentReferences.Items;
 
         public void AddArgumentReference(
             QualifiedModuleName module,
@@ -151,18 +151,18 @@ namespace Rubberduck.Parsing.Symbols
                 argumentPosition,
                 this,
                 annotations);
-            _argumentReferences.AddOrUpdate(newReference, 1, (key, value) => 1);
+            _argumentReferences.AddOrKeep(newReference);
         }
 
         public override void ClearReferences()
         {
-            _argumentReferences = new ConcurrentDictionary<ArgumentReference, int>();
+            _argumentReferences.Clear();
             base.ClearReferences();
         }
 
         public override void RemoveReferencesFrom(IReadOnlyCollection<QualifiedModuleName> modulesByWhichToRemoveReferences)
         {
-            _argumentReferences = new ConcurrentDictionary<ArgumentReference, int>(_argumentReferences.Where(reference => !modulesByWhichToRemoveReferences.Contains(reference.Key.QualifiedModuleName)));
+            _argumentReferences.RetainWhere(reference => !modulesByWhichToRemoveReferences.Contains(reference.QualifiedModuleName));
             base.RemoveReferencesFrom(modulesByWhichToRemoveReferences);
         }
     }

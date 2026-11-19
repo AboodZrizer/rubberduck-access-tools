@@ -93,6 +93,7 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
                 return;
             }
 
+            RemoveStaleCommandBars();
             try
             {
                 Item = Parent.Add(_name, _position);
@@ -117,6 +118,41 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
             }
         }
 
+        /// <summary>
+        /// Deletes custom (non built-in) command bars with this bar's name that are left over from an earlier load in the
+        /// same host session (e.g. after the add-in was disconnected without a clean shutdown), so reloading never shows
+        /// duplicate toolbars.
+        /// </summary>
+        private void RemoveStaleCommandBars()
+        {
+            try
+            {
+                var stale = new List<ICommandBar>();
+                foreach (var bar in Parent)
+                {
+                    if (!bar.IsWrappingNullReference && !bar.IsBuiltIn && bar.Name == _name)
+                    {
+                        stale.Add(bar);
+                    }
+                    else
+                    {
+                        bar.Dispose();
+                    }
+                }
+
+                foreach (var bar in stale)
+                {
+                    Logger.Debug($"Removing stale command bar '{_name}'.");
+                    bar.Delete();
+                    bar.Dispose();
+                }
+            }
+            catch (COMException exception)
+            {
+                Logger.Warn(exception, $"Could not check for stale command bars named '{_name}'.");
+            }
+        }
+
         private ICommandBarControl InitializeChildControl(ICommandMenuItem item)
         {
             if (item == null)
@@ -133,6 +169,11 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
             child.Picture = item.Image;
             child.Mask = item.Mask;
             child.ApplyIcon();
+            if (item is IBuiltInFaceMenuItem builtInFace && builtInFace.BuiltInFaceId > 0)
+            {
+                // Show the host's own icon (e.g. the VBE's Comment Block face) for a button that runs a host command.
+                child.FaceId = builtInFace.BuiltInFaceId;
+            }
 
             child.IsVisible = item.IsVisible;
             child.BeginsGroup = item.BeginGroup;
@@ -158,6 +199,11 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
                 try
                 {
                     canExecute = await Task.Run(() => commandItem.EvaluateCanExecute(state), token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    // A newer parser state or selection superseded this evaluation: expected, not an error.
+                    throw;
                 }
                 catch (Exception e)
                 {
