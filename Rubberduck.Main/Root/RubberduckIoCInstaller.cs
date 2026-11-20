@@ -705,6 +705,18 @@ namespace Rubberduck.Root
             container.Register(Component.For<ICodeWindowTracker>()
                 .ImplementedBy<CodeWindowTracker>()
                 .LifestyleSingleton());
+
+            // VS-style auto-hide edge bars for the VBE tool windows and the Rubberduck panels (one per add-in instance).
+            container.Register(Component.For<Rubberduck.UI.AutoHide.IAutoHideManager>()
+                .UsingFactoryMethod(kernel => new Rubberduck.UI.AutoHide.AutoHideManager(
+                    kernel.Resolve<IVBE>(),
+                    kernel.Resolve<System.IO.Abstractions.IFileSystem>(),
+                    Rubberduck.UI.AutoHide.AutoHideCandidates.Create(
+                        (kernel.Resolve<Rubberduck.UI.CodeExplorer.CodeExplorerDockablePresenter>(), Rubberduck.UI.AutoHide.EdgeSide.Left, false),
+                        (kernel.Resolve<Rubberduck.UI.DockPanels.NavigatorPanelPresenter>(), Rubberduck.UI.AutoHide.EdgeSide.Right, true),
+                        (kernel.Resolve<Rubberduck.UI.DockPanels.OpenModulesPanelPresenter>(), Rubberduck.UI.AutoHide.EdgeSide.Right, true),
+                        (kernel.Resolve<Rubberduck.UI.DockPanels.ActivityPanelPresenter>(), Rubberduck.UI.AutoHide.EdgeSide.Bottom, true))))
+                .LifestyleSingleton());
         }
 
         private static Type[] EditingCommandBarItems()

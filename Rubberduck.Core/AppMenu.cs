@@ -28,9 +28,11 @@ namespace Rubberduck
 
         private readonly ModuleTabsPanelPresenter _tabsPanel;
         private readonly ICodeWindowTracker _codeWindowTracker;
+        private readonly Rubberduck.UI.AutoHide.IAutoHideManager _autoHide;
 
         public AppMenu(IEnumerable<IParentMenuItem> menus, IParseCoordinator parser, ISelectionChangeService selectionService, RubberduckCommandBar stateBar,
-            EditingCommandBar editingBar, ModuleTabsPanelPresenter tabsPanel, ICodeWindowTracker codeWindowTracker)
+            EditingCommandBar editingBar, ModuleTabsPanelPresenter tabsPanel, ICodeWindowTracker codeWindowTracker,
+            Rubberduck.UI.AutoHide.IAutoHideManager autoHide)
         {
             _menus = menus.ToList();
             _parser = parser;
@@ -39,6 +41,7 @@ namespace Rubberduck
             _editingBar = editingBar;
             _tabsPanel = tabsPanel;
             _codeWindowTracker = codeWindowTracker;
+            _autoHide = autoHide;
 
             _parser.State.StateChanged += OnParserStateChanged;
             _selectionService.SelectedDeclarationChanged += OnSelectedDeclarationChange;
@@ -62,6 +65,15 @@ namespace Rubberduck
             catch (Exception exception)
             {
                 _logger.Error(exception, "Initializing the module tabs failed.");
+            }
+
+            try
+            {
+                _autoHide?.Start();
+            }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, "Initializing auto-hide failed.");
             }
         }
 
@@ -204,6 +216,16 @@ namespace Rubberduck
             catch (Exception exception)
             {
                 _logger.Error(exception, $"Removing the {EditingCommandBar.ToolbarName} toolbar failed.");
+            }
+
+            try
+            {
+                // Puts auto-hidden windows back and gives the code area its space back.
+                _autoHide?.Dispose();
+            }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, "Restoring auto-hidden windows failed.");
             }
 
             try

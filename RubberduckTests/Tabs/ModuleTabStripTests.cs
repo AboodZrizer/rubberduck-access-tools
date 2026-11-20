@@ -157,6 +157,27 @@ namespace RubberduckTests.Tabs
             }
         }
 
+        [Test]
+        public void TheDockingTipIsNotDrawnInTheStrip()
+        {
+            // The tip lives behind the ? button (tooltip); a tall dock area just shows the tabs.
+            using (var strip = NewStrip(height: 120))
+            using (var bitmap = new System.Drawing.Bitmap(800, 120))
+            {
+                strip.SetTabs(new[] { W("a", "A", true) }, w => w.ModuleName, _ => false);
+                strip.DrawToBitmap(bitmap, new System.Drawing.Rectangle(0, 0, 800, 120));
+                var background = bitmap.GetPixel(400, 100);
+
+                for (var x = 0; x < 800; x += 2)
+                {
+                    for (var y = strip.StripHeight + 2; y < 120; y += 2)
+                    {
+                        Assert.AreEqual(background, bitmap.GetPixel(x, y), $"something is drawn below the tabs at {x},{y}");
+                    }
+                }
+            }
+        }
+
         [TestCase(ComponentType.StandardModule)]
         [TestCase(ComponentType.ClassModule)]
         [TestCase(ComponentType.UserForm)]

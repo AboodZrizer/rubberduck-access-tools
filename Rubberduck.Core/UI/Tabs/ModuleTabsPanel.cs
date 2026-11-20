@@ -46,6 +46,9 @@ namespace Rubberduck.UI.Tabs
         public Action ShowOpenModules { get; set; }
         public Action ShowActivity { get; set; }
 
+        /// <summary>Auto-hide edge bars, listed in the ≡ menu (set by the presenter wiring; optional).</summary>
+        public Rubberduck.UI.AutoHide.IAutoHideManager AutoHide { get; set; }
+
         private void OnTrackerChanged(object sender, EventArgs e) => OnUiThread(Render);
 
         private void Render()
@@ -103,6 +106,18 @@ namespace Rubberduck.UI.Tabs
             Add(menu, "Navigator Panel", ShowNavigator != null, () => ShowNavigator?.Invoke());
             Add(menu, "Open Modules Panel", ShowOpenModules != null, () => ShowOpenModules?.Invoke());
             Add(menu, "Activity Panel", ShowActivity != null, () => ShowActivity?.Invoke());
+            if (AutoHide != null)
+            {
+                var autoHide = new ToolStripMenuItem("Auto Hide");
+                foreach (var window in AutoHide.Windows)
+                {
+                    var info = window;
+                    autoHide.DropDownItems.Add(new ToolStripMenuItem($"{info.Title} ({info.Side} edge)", null,
+                        (s, e) => AfterInput(() => AutoHide.SetEnabled(info.Id, !info.Enabled))) { Checked = info.Enabled });
+                }
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add(autoHide);
+            }
             return menu;
         }
 
@@ -133,22 +148,9 @@ namespace Rubberduck.UI.Tabs
             }
         }
 
-        /// <summary>Runs <paramref name="action"/> once the mouse message that requested it has been processed.</summary>
-        private void AfterInput(Action action)
+        private void Add(ContextMenuStrip menu, string text, bool enabled, Action action)
         {
-            if (IsHandleCreated && !IsDisposed)
-            {
-                BeginInvoke(action);
-            }
-            else
-            {
-                action();
-            }
-        }
-
-        private static void Add(ContextMenuStrip menu, string text, bool enabled, Action action)
-        {
-            menu.Items.Add(new ToolStripMenuItem(text, null, (s, e) => action()) { Enabled = enabled });
+            menu.Items.Add(new ToolStripMenuItem(text, null, (s, e) => AfterInput(action)) { Enabled = enabled });
         }
 
         protected override void Dispose(bool disposing)

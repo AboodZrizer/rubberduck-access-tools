@@ -49,6 +49,24 @@ namespace Rubberduck.UI.DockPanels
             }
         }
 
+        /// <summary>
+        /// Runs <paramref name="action"/> after the input message that requested it has been processed. Verified in
+        /// Access x64: the VBE ignores closing a code window from inside the mouse handling of a tool window.
+        /// </summary>
+        protected void AfterInput(Action action)
+        {
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
+            if (!IsHandleCreated)
+            {
+                SafeRun(action);
+                return;
+            }
+            BeginInvoke(new Action(() => SafeRun(action)));
+        }
+
         private void SafeRun(Action action)
         {
             if (IsDisposed)

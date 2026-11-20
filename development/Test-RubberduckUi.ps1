@@ -26,7 +26,8 @@ New-Item -ItemType Directory -Force $work | Out-Null
 $db = Join-Path $work 'ui-test.accdb'
 Copy-Item $Database $db -Force
 
-Add-Type -AssemblyName System.Drawing
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+$workArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea  # keep every window of the test on screen
 Add-Type @'
 using System; using System.Drawing; using System.Runtime.InteropServices;
 public static class UiNative {
@@ -137,6 +138,69 @@ public static class UiTabInput {
   public static void MiddleClick(int x, int y) { Do(x, y, 0x20, 0x40); }
 }
 '@
+# Auto-hide edge bars: child windows of the VBE main window exposing an MSAA PageTabList "Auto-hidden windows (<side>)".
+Add-Type -ReferencedAssemblies Accessibility, System.Drawing @'
+using System; using System.Text; using System.Collections.Generic; using System.Drawing; using System.Runtime.InteropServices; using Accessibility;
+public class EdgeTab { public string Bar; public string Name; public bool Open; public int Left, Top, Width, Height; }
+public static class Edge {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string w);
+  [StructLayout(LayoutKind.Sequential)] struct R { public int L, T, Rt, B; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IAccessible o);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible p, int start, int count, [Out] object[] children, out int obtained);
+  static string Text(IntPtr h) { var t = new StringBuilder(256); GetWindowText(h, t, 256); return t.ToString(); }
+  static Rectangle Rect(IntPtr h) { R r; GetWindowRect(h, out r); return Rectangle.FromLTRB(r.L, r.T, r.Rt, r.B); }
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out R r, int s);
+  // Visible frame of a top-level window (without the invisible resize borders of Windows 10/11).
+  static Rectangle Frame(IntPtr h) { R r; if (DwmGetWindowAttribute(h, 9, out r, 16) == 0) return Rectangle.FromLTRB(r.L, r.T, r.Rt, r.B); return Rect(h); }
+  public static List<EdgeTab> Tabs(IntPtr main) {
+    var result = new List<EdgeTab>(); var hwnds = new List<IntPtr>();
+    EnumChildWindows(main, (h, l) => { if (IsWindowVisible(h)) hwnds.Add(h); return true; }, IntPtr.Zero);
+    var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
+    foreach (var h in hwnds) {
+      IAccessible acc; if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out acc) != 0 || acc == null) continue;
+      string name = null; try { name = acc.get_accName(0); } catch { }
+      if (name == null || !name.StartsWith("Auto-hidden windows")) continue;
+      int n = acc.accChildCount; var kids = new object[n]; int got; AccessibleChildren(acc, 0, n, kids, out got);
+      for (int i = 0; i < got; i++) { var c = kids[i] as IAccessible; if (c == null) continue; int x, y, w, hh; c.accLocation(out x, out y, out w, out hh, 0);
+        result.Add(new EdgeTab { Bar = name, Name = c.get_accName(0), Open = ((int)c.get_accState(0) & 2) != 0, Left = x, Top = y, Width = w, Height = hh }); }
+    }
+    return result;
+  }
+  public static Rectangle CodeArea(IntPtr main) { return Rect(FindWindowEx(main, IntPtr.Zero, "MDIClient", null)); }
+  /// <summary>Screen rectangle of a visible window titled rootCaption in process pid (floating or docked), or of its child titled childText.</summary>
+  public static Rectangle Find(uint pid, string rootCaption, string childText) {
+    var found = Rectangle.Empty;
+    EnumWindows((top, l) => { uint p; GetWindowThreadProcessId(top, out p); if (p != pid || !IsWindowVisible(top)) return true;
+      var roots = new List<IntPtr>(); if (Text(top) == rootCaption) roots.Add(top);
+      EnumChildWindows(top, (c, l2) => { if (IsWindowVisible(c) && Text(c) == rootCaption) roots.Add(c); return true; }, IntPtr.Zero);
+      foreach (var root in roots) {
+        if (childText == null) { found = root == top ? Frame(root) : Rect(root); return false; }
+        IntPtr hit = IntPtr.Zero; EnumChildWindows(root, (c, l3) => { if (IsWindowVisible(c) && Text(c) == childText) { hit = c; return false; } return true; }, IntPtr.Zero);
+        if (hit != IntPtr.Zero) { found = Rect(hit); return false; }
+      }
+      return true; }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+function EdgeTabs($vbe) { @([Edge]::Tabs([IntPtr]$vbe.MainWindow.HWnd)) }
+function Click-Edge($vbe, [string]$name) { $t = EdgeTabs $vbe | Where-Object Name -eq $name | Select-Object -First 1; if ($t) { [UiTabInput]::Click($t.Left + [int]($t.Width/2), $t.Top + [int]($t.Height/2)) } }
+function Click-Rect($r) { if (-not $r -or $r.Width -le 0 -or $r.Height -le 0) { Write-Output "  (nothing to click: window not found)"; return }; [UiTabInput]::Click($r.Left + [int]($r.Width/2), $r.Top + [int]($r.Height/2)) }
+function Click-Code($vbe) { $r = [Edge]::CodeArea([IntPtr]$vbe.MainWindow.HWnd); [UiTabInput]::Click($r.Left + 120, $r.Top + [int]($r.Height/2)) }
+function WindowVisible($vbe, [string]$caption) { @(foreach ($w in $vbe.Windows) { if ($w.Caption -eq $caption -and $w.Visible) { $w } }).Count -eq 1 }
+# Screen capture of the VBE area (PrintWindow would miss floating windows such as a flown-out panel).
+function ScreenShot($hwnd, [string]$name) {
+    $p = Join-Path $OutDir "$name.png"; $r = New-Object UiNative+RECT; [void][UiNative]::GetWindowRect([IntPtr]$hwnd, [ref]$r)
+    $bmp = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top); $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size); $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); Write-Output "  screenshot: $p"
+}
 function Find-Control($controls, [string]$pattern) {
     foreach ($c in $controls) {
         if (($c.Caption -replace '&', '') -like $pattern) { return $c }
@@ -150,6 +214,10 @@ $app = New-Object -ComObject Access.Application
 $accessPid = (Get-Process MSACCESS | Sort-Object StartTime -Descending | Select-Object -First 1).Id
 $dialogLog = Join-Path $OutDir 'ui-test-dialogs.log'
 Remove-Item $dialogLog -ErrorAction SilentlyContinue
+# The edge-bar checks expect the default auto-hide choices: set the user's file aside for the run.
+$autoHideFile = Join-Path $env:APPDATA 'Rubberduck\AutoHide.xml'
+$autoHideBackup = "$autoHideFile.uitest-backup"
+if (Test-Path $autoHideFile) { Move-Item $autoHideFile $autoHideBackup -Force }
 $watcher = Start-DialogWatcher $accessPid $dialogLog
 try {
     $app.OpenCurrentDatabase($db)
@@ -159,7 +227,7 @@ try {
     foreach ($w in @(foreach ($x in $vbe.Windows) { if ($x.Type -eq 0) { $x } })) { $w.Close() }
     $hwnd = $vbe.MainWindow.HWnd
     [void][UiNative]::ShowWindow([IntPtr]$hwnd, 1)
-    [void][UiNative]::MoveWindow([IntPtr]$hwnd, 20, 20, 1500, 950, $true)
+    [void][UiNative]::MoveWindow([IntPtr]$hwnd, $workArea.Left, $workArea.Top, $workArea.Width, $workArea.Height, $true)
     [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
 
     $rd = $null; foreach ($a in $vbe.Addins) { if ($a.ProgId -eq 'Rubberduck.Extension') { $rd = $a } }
@@ -214,10 +282,10 @@ try {
     [void](Wait-Until { (TabCaptions $vbe) -contains $opened[2].Name } 5)
 
     # --- resizing the VBE keeps the strip and its tabs
-    [void][UiNative]::MoveWindow([IntPtr]$hwnd, 20, 20, 900, 650, $true); Start-Sleep -Seconds 2
+    [void][UiNative]::MoveWindow([IntPtr]$hwnd, $workArea.Left, $workArea.Top, [Math]::Min(900, $workArea.Width), [Math]::Min(650, $workArea.Height), $true); Start-Sleep -Seconds 2
     Check 'Tabs survive shrinking the VBE window' ((TabWindowVisible $vbe) -and (TabCaptions $vbe).Count -eq 3) ((TabCaptions $vbe) -join ', ')
     Shot $hwnd '01b-tabs-small-window'
-    [void][UiNative]::MoveWindow([IntPtr]$hwnd, 20, 20, 1500, 950, $true); Start-Sleep -Seconds 2
+    [void][UiNative]::MoveWindow([IntPtr]$hwnd, $workArea.Left, $workArea.Top, $workArea.Width, $workArea.Height, $true); Start-Sleep -Seconds 2
     Check 'Tabs survive enlarging the VBE window' ((TabWindowVisible $vbe) -and (TabCaptions $vbe).Count -eq 3) ((TabCaptions $vbe) -join ', ')
 
     # --- Editing toolbar buttons, driven with real mouse/keyboard input exactly like a user.
@@ -265,28 +333,64 @@ try {
     $flat = @($module.Lines(1, $module.CountOfLines) -split "`r?`n" | Where-Object { $_ -match 'Dim flatLine As Long' })[0]
     Check 'Smart Indent module button re-indents the module' ($flat -match '^\s{2,}Dim flatLine As Long') "line='$flat'"
 
-    # --- dock panels via Rubberduck > Windows menu
-    foreach ($panel in 'Navigator Panel', 'Open Modules Panel', 'Activity Panel') {
-        $item = Find-Control $vbe.CommandBars.Item('Menu Bar').Controls "*$panel*"
-        if ($item) { $item.Execute() }
-        $caption = 'Rubberduck ' + ($panel -replace ' Panel$', '')
-        Check "$panel opens as a VBE tool window" (Wait-Until { @(foreach ($w in $vbe.Windows) { if ($w.Caption -eq $caption -and $w.Visible) { $w } }).Count -eq 1 } 10)
-    }
-    $vbe.ActiveVBProject.VBComponents.Item($opened[0].Name).CodeModule.CodePane.Show()
-    Start-Sleep -Seconds 3
+    # --- auto-hide edge bars (defaults: Navigator and Open Modules on the right edge, Activity on the bottom edge)
+    $edge = EdgeTabs $vbe
+    $edgeText = ($edge | ForEach-Object { "$($_.Bar -replace 'Auto-hidden windows ', ''):$($_.Name)" }) -join ', '
+    Check 'Edge bars list the auto-hidden panels' (
+        @($edge | Where-Object { $_.Bar -like '*(Right)' -and $_.Name -in 'Navigator', 'Open Modules' }).Count -eq 2 -and
+        @($edge | Where-Object { $_.Bar -like '*(Bottom)' -and $_.Name -eq 'Activity' }).Count -eq 1) $edgeText
+    $code = [Edge]::CodeArea([IntPtr]$hwnd)
+    $rightBar = $edge | Where-Object { $_.Bar -like '*(Right)' } | Select-Object -First 1
+    Check 'Edge bars sit beside the code area, not over it' ($rightBar -and $rightBar.Left -ge $code.Right) ("code right=$($code.Right) bar left=$($rightBar.Left)")
+    [void][UiInput]::Foreground([IntPtr]$hwnd)
+    Click-Edge $vbe 'Navigator'
+    Check 'Clicking an edge tab flies the panel out' (Wait-Until { WindowVisible $vbe 'Rubberduck Navigator' } 5)
+    $fly = [Edge]::Find([uint32]$accessPid, 'Rubberduck Navigator', $null)
+    Check 'The flown-out panel lies against its bar, over the code' ([Math]::Abs($fly.Right - $rightBar.Left) -le 2 -and $fly.Left -gt $code.Left -and ($fly.Top - $code.Top) -ge -2 -and ($fly.Top - $code.Top) -le 40) ("panel=$fly bar left=$($rightBar.Left)")
+    ScreenShot $hwnd '02-edge-flyout-right'
+    Click-Code $vbe
+    Check 'Clicking into the code collapses the panel' (Wait-Until { -not (WindowVisible $vbe 'Rubberduck Navigator') } 5)
+    Click-Edge $vbe 'Activity'
+    Check 'Bottom edge tab flies the Activity panel out' (Wait-Until { WindowVisible $vbe 'Rubberduck Activity' } 5)
+    ScreenShot $hwnd '02b-edge-flyout-bottom'
+    Click-Edge $vbe 'Activity'
+    Check 'Clicking its tab again collapses it' (Wait-Until { -not (WindowVisible $vbe 'Rubberduck Activity') } 5)
+
+    # --- Open Modules panel (from Rubberduck > Windows, flies out because it is auto-hidden): Close and Close others buttons
+    foreach ($c in $opened) { $c.CodeModule.CodePane.Show() }
+    [void](Wait-Until { (TabCaptions $vbe).Count -eq 3 } 5)
+    (Find-Control $vbe.CommandBars.Item('Menu Bar').Controls '*Open Modules Panel*').Execute()
+    Check 'Open Modules panel opens from the Windows menu' (Wait-Until { WindowVisible $vbe 'Rubberduck Open Modules' } 10)
+    Start-Sleep -Seconds 1
+    $activeBefore = ActiveTab $vbe
+    Click-Rect ([Edge]::Find([uint32]$accessPid, 'Rubberduck Open Modules', 'Close'))
+    Check 'Open Modules "Close" closes the selected (active) window' (Wait-Until { (TabCaptions $vbe).Count -eq 2 -and -not ((TabCaptions $vbe) -contains $activeBefore) } 5) ("closed '$activeBefore'; tabs=" + ((TabCaptions $vbe) -join ', '))
+    $keep = @(TabCaptions $vbe)[0]
+    $vbe.ActiveVBProject.VBComponents.Item($keep).CodeModule.CodePane.Show()   # selects it in the panel
+    [void](Wait-Until { (ActiveTab $vbe) -eq $keep } 5)
+    if (-not (WindowVisible $vbe 'Rubberduck Open Modules')) { (Find-Control $vbe.CommandBars.Item('Menu Bar').Controls '*Open Modules Panel*').Execute() }
+    [void](Wait-Until { WindowVisible $vbe 'Rubberduck Open Modules' } 5); Start-Sleep -Seconds 1
+    Click-Rect ([Edge]::Find([uint32]$accessPid, 'Rubberduck Open Modules', 'Close others'))
+    Check 'Open Modules "Close others" leaves only the selected window' (Wait-Until { (TabCaptions $vbe).Count -eq 1 -and @(TabCaptions $vbe)[0] -eq $keep } 5) ("selected '$keep'; left: " + ((TabCaptions $vbe) -join ', '))
+    Click-Code $vbe
+    foreach ($c in $opened) { try { $c.CodeModule.CodePane.Show() } catch {} }
+    Start-Sleep -Seconds 2
     Shot $hwnd '02-panels-docked'
 
     # --- reload: disconnect and reconnect Rubberduck
     $rd.Connect = $false
     Check 'Toolbars removed on disconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 0 -and -not (TabWindowVisible $vbe) } 15)
+    Check 'Edge bars removed and code area restored on disconnect' ((EdgeTabs $vbe).Count -eq 0) ("edge tabs left: " + (EdgeTabs $vbe).Count)
     $rd.Connect = $true
     Check 'Exactly one toolbar and one tab window after reconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 -and (TabWindowVisible $vbe) } 60) ("editing=" + (BarCount $vbe 'Rubberduck Editing'))
+    Check 'Edge bars back once after reconnect' (Wait-Until { (EdgeTabs $vbe).Count -eq 3 } 15) ("edge tabs: " + (EdgeTabs $vbe).Count)
     Check 'Tabs repopulate after reconnect' (Wait-Until { (TabCaptions $vbe).Count -ge 1 } 15) ((TabCaptions $vbe) -join ', ')
     Check 'MZ-Tools still connected after Rubberduck reload' ([bool]($mz -and $mz.Connect))
     Start-Sleep -Seconds 2
     Shot $hwnd '03-after-reload'
 }
 finally {
+    if (Test-Path $autoHideBackup) { Move-Item $autoHideBackup $autoHideFile -Force }
     if (-not $KeepOpen) {
         try { $app.Quit(2) } catch {}
         [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($app)

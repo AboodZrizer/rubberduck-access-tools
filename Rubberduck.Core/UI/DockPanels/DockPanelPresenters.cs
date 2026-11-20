@@ -156,12 +156,14 @@ namespace Rubberduck.UI.DockPanels
     public sealed class ModuleTabsPanelPresenter : DockPanelPresenterBase
     {
         public ModuleTabsPanelPresenter(IVBE vbe, IAddIn addin, Rubberduck.UI.Tabs.ModuleTabsPanel panel, IConfigurationService<WindowSettings> settings,
-            NavigatorPanelPresenter navigator, OpenModulesPanelPresenter openModules, ActivityPanelPresenter activity)
+            NavigatorPanelPresenter navigator, OpenModulesPanelPresenter openModules, ActivityPanelPresenter activity,
+            Rubberduck.UI.AutoHide.IAutoHideManager autoHide)
             : base(vbe, addin, panel, settings)
         {
             panel.ShowNavigator = navigator.Show;
             panel.ShowOpenModules = openModules.Show;
             panel.ShowActivity = activity.Show;
+            panel.AutoHide = autoHide;
         }
     }
 

@@ -30,6 +30,8 @@ namespace Rubberduck.UI.Tabs
         private Rectangle _rightButton;
         private Rectangle _listButton;
         private Rectangle _menuButton;
+        private Rectangle _helpButton;
+        private const int HelpToolTip = -3;
         private float _scale = 1f;
         private readonly ToolTip _toolTip = new ToolTip();
         private int _toolTipIndex = -2;
@@ -125,7 +127,8 @@ namespace Rubberduck.UI.Tabs
 
             var button = S(22);
             _menuButton = new Rectangle(Math.Max(0, Width - button), 0, button, StripHeight);
-            var right = _menuButton.Left;
+            _helpButton = new Rectangle(Math.Max(0, _menuButton.Left - button), 0, button, StripHeight);
+            var right = _helpButton.Left;
             var natural = _titles.Select(text =>
                 TabStripLayout.NaturalWidth(TextRenderer.MeasureText(text, BoldFont, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width,
                     S(46), S(70), S(260))).ToList();
@@ -226,18 +229,24 @@ namespace Rubberduck.UI.Tabs
                 DrawDown(g, _listButton);
             }
             DrawMenuGlyph(g, _menuButton);
-
-            // The VBE decides the height of a docked tool window; when it leaves spare room below the tabs, explain how to
-            // place and size the strip (both are remembered by the VBE).
-            if (Height - StripHeight > S(24))
-            {
-                TextRenderer.DrawText(g, HintText, Font, new Rectangle(S(8), StripHeight + S(4), Math.Max(1, Width - S(16)), Height - StripHeight - S(4)),
-                    SystemColors.GrayText, TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
-            }
+            DrawHelpGlyph(g, _helpButton);
         }
 
+        /// <summary>How to place and size the strip (the VBE has no API for either). Shown by the ? button, not drawn.</summary>
         public const string HintText =
-            "Tip: drag this window's title bar to the top edge of the code area to dock the tabs above the editor, and drag its border to make it thinner. The VBE remembers the position and size.";
+            "Drag this window's title bar to the top edge of the code area to dock the tabs above the editor, and drag its border to make it thinner. The VBE remembers the position and size.";
+
+        private void DrawHelpGlyph(Graphics g, Rectangle r)
+        {
+            var size = S(14);
+            var circle = new Rectangle(r.Left + (r.Width - size) / 2, r.Top + (r.Height - size) / 2, size, size);
+            using (var pen = new Pen(SystemColors.GrayText))
+            {
+                g.DrawEllipse(pen, circle);
+            }
+            TextRenderer.DrawText(g, "?", BoldFont, circle, SystemColors.GrayText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        }
 
         private void DrawTab(Graphics g, int index, TabSlot slot)
         {
@@ -349,10 +358,11 @@ namespace Rubberduck.UI.Tabs
                 _hotClose = onClose;
                 Invalidate();
             }
-            if (index != _toolTipIndex)
+            var tip = index >= 0 ? index : _helpButton.Contains(e.Location) ? HelpToolTip : -1;
+            if (tip != _toolTipIndex)
             {
-                _toolTipIndex = index;
-                _toolTip.SetToolTip(this, index >= 0 ? $"{_tabs[index].ProjectName}.{_tabs[index].ModuleName}" : string.Empty);
+                _toolTipIndex = tip;
+                _toolTip.SetToolTip(this, index >= 0 ? $"{_tabs[index].ProjectName}.{_tabs[index].ModuleName}" : tip == HelpToolTip ? HintText : string.Empty);
             }
         }
 
@@ -388,6 +398,11 @@ namespace Rubberduck.UI.Tabs
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (e.Button == MouseButtons.Left && _helpButton.Contains(e.Location))
+            {
+                _toolTip.Show(HintText, this, Math.Max(0, _helpButton.Left - S(320)), StripHeight, 10000);
+                return;
+            }
             if (e.Button == MouseButtons.Left && _menuButton.Contains(e.Location))
             {
                 MenuRequested?.Invoke(this, new TabEventArgs(null, PointToScreen(new Point(_menuButton.Left, _menuButton.Bottom))));

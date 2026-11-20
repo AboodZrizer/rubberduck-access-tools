@@ -25,13 +25,21 @@ namespace Rubberduck.UI.DockPanels
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 30, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(2) };
             var close = new Button { Text = "Close", AutoSize = true };
             var closeOthers = new Button { Text = "Close others", AutoSize = true };
-            close.Click += (s, e) => { if (SelectedKey() is string key) _tracker.Close(key); };
+            // Deferred: the VBE ignores closing a code window from inside a tool window's mouse handling.
+            close.Click += (s, e) => CloseSelected();
             closeOthers.Click += (s, e) => CloseOthers();
             buttons.Controls.Add(close);
             buttons.Controls.Add(closeOthers);
 
             _list = NewListView(("Module", 200), ("Project", 140));
             _list.ItemActivate += (s, e) => { if (SelectedKey() is string key) _tracker.Activate(key); };
+            _list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) { CloseSelected(); e.Handled = true; } };
+            var menu = new ContextMenuStrip();
+            menu.Items.Add("Go to window", null, (s, e) => { if (SelectedKey() is string key) _tracker.Activate(key); });
+            menu.Items.Add("Close", null, (s, e) => CloseSelected());
+            menu.Items.Add("Close others", null, (s, e) => CloseOthers());
+            menu.Opening += (s, e) => e.Cancel = SelectedKey() == null;
+            _list.ContextMenuStrip = menu;
             Controls.Add(_list);
             Controls.Add(buttons);
 
@@ -56,9 +64,15 @@ namespace Rubberduck.UI.DockPanels
                 _list.Items.Clear();
                 foreach (var window in _tracker.Model.Tabs)
                 {
-                    var item = new ListViewItem(window.ModuleName) { Tag = window.Key, Selected = window.IsActive };
+                    var item = new ListViewItem(window.ModuleName) { Tag = window.Key };
                     item.SubItems.Add(window.ProjectName);
                     _list.Items.Add(item);
+                    if (window.IsActive)
+                    {
+                        // Set after adding: a selection set on a detached item is not reliably applied.
+                        item.Selected = true;
+                        item.Focused = true;
+                    }
                 }
             }
             finally
@@ -70,12 +84,44 @@ namespace Rubberduck.UI.DockPanels
 
         private string SelectedKey() => !_updating && _list.SelectedItems.Count == 1 ? _list.SelectedItems[0].Tag as string : null;
 
+        private void CloseSelected()
+        {
+            if (SelectedKey() is string key)
+            {
+                AfterInput(() =>
+                {
+                    _tracker.Close(key);
+                    KeepFocus();
+                });
+            }
+        }
+
         private void CloseOthers()
         {
             var keep = SelectedKey() ?? _tracker.Model.Active?.Key;
-            foreach (var key in _tracker.Model.Tabs.Select(tab => tab.Key).Where(key => key != keep).ToList())
+            if (keep == null)
             {
-                _tracker.Close(key);
+                return; // nothing selected and no active window: "others" is undefined, close nothing
+            }
+            AfterInput(() =>
+            {
+                foreach (var key in _tracker.Model.Tabs.Select(tab => tab.Key).Where(key => key != keep).ToList())
+                {
+                    _tracker.Close(key);
+                }
+                KeepFocus();
+            });
+        }
+
+        /// <summary>
+        /// Closing a code window makes the VBE activate another one; taking the focus back keeps this panel usable for the
+        /// next action (and keeps it open when it is an auto-hidden flyout).
+        /// </summary>
+        private void KeepFocus()
+        {
+            if (IsHandleCreated && Visible)
+            {
+                _list.Focus();
             }
         }
 

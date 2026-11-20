@@ -29,7 +29,7 @@ Its source (`src/*.cs`, `docs/ARCHITECTURE.md`, `KNOWN_LIMITATIONS.md`, `FEATURE
 | Navigator / outline, open-windows list | Navigator, Open Modules, Activity panels | **Reused** | Opened from the tab strip's ≡ menu and from Rubberduck > Windows; no duplicate panels |
 | Indent / outdent / comment tools | Editing toolbar, Smart Indenter | **Reused** | Unchanged |
 | Find symbol, peek definition, code outline, folders | Code Explorer (`@Folder`), Find Symbol, Peek Definition | **Reused** | Unchanged; nothing duplicated |
-| Auto-hide edge bars (`AutoHideManager`) | None | **Omitted** | Fragile Win32 window management of the VBE's own tool windows; its docs list conflicts with Rubberduck and MZ-Tools |
+| Auto-hide edge bars (`AutoHideManager`, `EdgeBarForm`) | None | **Added, improved** | Visual Studio-style edge bars with vertical tabs (`EdgeBar`), and a real **flyout**: the window floats against its bar over the code and collapses when the focus moves elsewhere in the VBE. VbeTabDock re-shows the window in its docked slot, which re-lays out the VBE and could squeeze the code area (tried and rejected here). Its bars are top-level forms overlaying the code; Rubberduck's are child windows of the VBE in space taken from the code area, so they never cover code. VBE windows (Project, Properties, Immediate, Locals, Watches) and Rubberduck panels (Code Explorer, Navigator, Open Modules, Activity) are supported. |
 | Standalone taskbar icon / AppUserModelID, theme registry edits | None | **Omitted** | Changes host-process identity or the user's settings; out of scope for an add-in |
 | Git, AI, snippets/generators, documentation export, snapshots, plugins | None | **Omitted** | Out of scope for tabs and docking; large surfaces with no verified implementation |
 | Session restore of open windows | n/a | **Omitted** | Access already restores code windows with the database |
@@ -42,7 +42,8 @@ AppMenu (Rubberduck.Core)                      lifecycle: Initialize on startup,
  ├─ RubberduckCommandBar      (existing)       parser status toolbar
  ├─ EditingCommandBar         "Rubberduck Editing"  VBE Indent/Outdent/Comment/Uncomment (by id) + Smart Indent buttons
  ├─ ICodeWindowTracker        polls VBE.CodePanes on the UI thread (WinForms timer, 400 ms) → ModuleTabsModel
- └─ ModuleTabsPanelPresenter.Show()   at startup
+ ├─ ModuleTabsPanelPresenter.Show()   at startup
+ └─ IAutoHideManager.Start()          edge bars (EdgeBar, child windows of the VBE) + flyouts of auto-hidden windows
 DockPanelPresenterBase : DockableToolwindowPresenter (native VBE tool windows)
  ├─ ModuleTabsPanel   (7D3B1C5E-…)  ModuleTabStrip; renders model.DisplayTabs on tracker.Changed
  ├─ NavigatorPanel    (5C2F1A6E-…)  members of the active module from the parser
@@ -55,8 +56,17 @@ Rubberduck > Windows menu: Module Tabs / Navigator Panel / Open Modules Panel / 
 - **Model** (`ModuleTabsModel`, pure): tabs in first-seen order, renames updated in place, the active window, pinned keys (`DisplayTabs` = pinned first), and a bounded recently-closed list. Titles get the project name only when the same module name is open in several projects. The key is `module:{ProjectId}/{Component}`, because code windows report HWnd = 0 and their caption changes when maximized.
 - **Tracker** (`CodeWindowTracker`): polling, `Activate` (`CodePane.Show`), `Close` (`Window.Close`), and `Reopen` (finds the component again by project id or name). A failing poll is retried on the next tick, and an unusable pane is skipped.
 - **Strip input**: a left click activates. A tab closes when the button is *released* over its × (left) or over the tab (middle). Verified in Access: a window closed during the mouse-down stays open, and the dock pane may take the capture of a left press, so a short timer also watches for the release.
-- **Compact drawing**: tabs use at most 30 px (DPI-scaled). When the dock area is taller, a one-line hint explains how to dock the strip at the top and make it thinner, because the VBE offers no API for that.
+- **Compact drawing**: tabs use at most 30 px (DPI-scaled). How to dock the strip at the top and make it thinner (the VBE has no API for either) is behind the **?** button: tooltip on hover, balloon on click. Nothing is drawn below the tabs.
+- **Open Modules panel**: Close, Close others, the Delete key and a row context menu (Go to window / Close / Close others). Closing runs after the click has been processed (verified: a code window closed from inside a tool window's click handling stays open, which is why both buttons did nothing before), and the focus returns to the list so several windows can be closed in a row.
 - **Docking**: on first show the base presenter docks every panel through `LinkedWindows.Add` (once per user; marker `%LOCALAPPDATA%\Rubberduck\DockPanels.initialized`). After that the VBE's own persisted layout applies.
+
+### Auto-hide (edge bars and flyouts)
+- `AutoHideManager` (timer, 150 ms, UI thread): finds each window (VBE windows by `Window.Type`, never by localized caption; Rubberduck panels through their presenters). It **engages** an enabled window by undocking it once (`LinkedWindows.Remove`, verified to give a `VBFloatingPalette` owned by the VBE) and hiding it.
+- **Space**: `AutoHideLayout.Reserve` narrows the VBE's MDI client by one bar thickness per occupied side and places an `EdgeBar` (a child window of the VBE main window) in that strip. When the VBE lays out its windows again, the reservation is re-applied on the next tick.
+- **Flyout**: clicking a tab (or showing the window any other way, e.g. Rubberduck > Windows) places it against its bar over the code: full height on the left and right, full width at the bottom, a third of the code area by default, the user's last size afterwards. The visible frame is measured and the placement corrected, because the VBE's Left/Top are not plain screen coordinates and Windows adds invisible borders.
+- **Collapse**: when the keyboard focus moves to another part of the VBE (code, another tool window), on a second click on its tab, or from the tab's menu. Not while a menu, a drag or a modal dialog is active, and not when the focus goes to another application.
+- **Settings**: Auto Hide submenu of the strip's ≡ menu (per window, checkable) and the right-click menu of an edge tab (Show/Hide, Dock = turn off, Move to Left/Right/Bottom Edge). Stored per user in `%APPDATA%\Rubberduck\AutoHide.xml` (atomic write; no registry). Defaults: Navigator and Open Modules on the right, Activity at the bottom; VBE windows and Code Explorer stay docked until chosen.
+- **Restore**: turning auto-hide off, a long series of failures, and disconnect/shutdown all dock the windows back, restore their visibility and give the code area its space back.
 
 ### Lifecycle and isolation
 - `AppMenu.Dispose` stops the tracker timer and unsubscribes events. The panel unsubscribes from the tracker, and the strip disposes its tooltip and release timer. Presenters and panels are released by the IoC container. Toolbars are `Temporary`, and any leftover bar is deleted before a bar is created.
@@ -66,7 +76,8 @@ Rubberduck > Windows menu: Module Tabs / Navigator Panel / Open Modules Panel / 
 
 ## 4. Limitations
 - The VBE has no API to place or size a docked tool window. The first dock position is the VBE's choice (bottom); the user drags the strip to the top once, and the VBE remembers it.
-- A tool window has a minimum height chosen by the VBE. The tab row is drawn compactly and the rest of the window shows the docking hint.
+- A tool window has a minimum height chosen by the VBE. The tab row is drawn compactly; the rest of the window stays empty.
+- Auto-hide: the flyout is a VBE floating tool window with the VBE's own caption bar (no slide animation). Turning auto-hide off docks the window again where the VBE chooses. While auto-hide is on, the code area is narrowed by one bar thickness (24 px at 96 DPI) on each side that has tabs.
 - Polling granularity: tab state follows mouse or keyboard changes within about 0.4 s.
 - No drag-to-reorder of tabs, and no tab state persisted across sessions (pins and the recently-closed list last for the session).
 - The managed UI Automation client shows the strip as a plain pane (it applies its own WinForms proxy). MSAA clients (screen readers using IAccessible) see the tabs, and that is what the UI test reads.
