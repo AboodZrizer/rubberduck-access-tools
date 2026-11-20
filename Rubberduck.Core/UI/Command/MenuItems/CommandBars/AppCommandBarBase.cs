@@ -253,6 +253,56 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
             }
         }
 
+        private static readonly System.IO.Abstractions.IFileSystem PlacementFileSystem = new System.IO.Abstractions.FileSystem();
+
+        /// <summary>The placement saved in the last session, or null.</summary>
+        public CommandBarPlacement SavedPlacement =>
+            CommandBarPlacements.Load(PlacementFileSystem, CommandBarPlacements.DefaultPath(PlacementFileSystem)).Get(_name);
+
+        /// <summary>
+        /// Puts the bar where the user left it in the last session (the VBE forgets temporary bars). Called by the
+        /// app menu once all Rubberduck bars exist, in saved row order, so that bars sharing an edge keep their order.
+        /// </summary>
+        public void RestorePlacement()
+        {
+            try
+            {
+                var placements = CommandBarPlacements.Load(PlacementFileSystem, CommandBarPlacements.DefaultPath(PlacementFileSystem));
+                CommandBarPlacements.Apply(placements.Get(_name), Item);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn(exception, $"Could not restore the position of the {_name} toolbar.");
+            }
+        }
+
+        private bool _placementRemembered;
+
+        /// <summary>
+        /// Remembers where the user left the bar. The app menu calls this for every bar before removing any: removing one
+        /// bar moves the others, so a later snapshot would be wrong.
+        /// </summary>
+        public void RememberPlacement()
+        {
+            _placementRemembered = true;
+            try
+            {
+                var placement = CommandBarPlacements.Read(_name, Item);
+                if (placement == null)
+                {
+                    return;
+                }
+                var path = CommandBarPlacements.DefaultPath(PlacementFileSystem);
+                var placements = CommandBarPlacements.Load(PlacementFileSystem, path);
+                placements.Set(placement);
+                placements.Save(PlacementFileSystem, path);
+            }
+            catch (Exception exception)
+            {
+                Logger.Warn(exception, $"Could not save the position of the {_name} toolbar.");
+            }
+        }
+
         public void RemoveCommandBar()
         {
             try
@@ -260,6 +310,10 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
                 if (Item != null)
                 {
                     Logger.Debug("Removing commandbar.");
+                    if (!_placementRemembered)
+                    {
+                        RememberPlacement();
+                    }
                     RemoveChildren();
                     Item.Delete();
 

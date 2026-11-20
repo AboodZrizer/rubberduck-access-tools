@@ -232,9 +232,11 @@ namespace Rubberduck.UI.Tabs
             DrawHelpGlyph(g, _helpButton);
         }
 
-        /// <summary>How to place and size the strip (the VBE has no API for either). Shown by the ? button, not drawn.</summary>
+        /// <summary>How to use the strip. Shown by the ? button (tooltip, balloon on click), not drawn.</summary>
         public const string HintText =
-            "Drag this window's title bar to the top edge of the code area to dock the tabs above the editor, and drag its border to make it thinner. The VBE remembers the position and size.";
+            "Click a tab to go to its code window. Middle-click or \u00D7 closes it; right-click to pin, close others or close all. " +
+            "\u2261 reopens closed windows, opens the Rubberduck panels and sets which windows auto-hide to the edge bars. " +
+            "Rubberduck > Windows > Module Tabs hides or shows this strip.";
 
         private void DrawHelpGlyph(Graphics g, Rectangle r)
         {

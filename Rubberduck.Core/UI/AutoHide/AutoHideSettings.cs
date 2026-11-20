@@ -22,6 +22,9 @@ namespace Rubberduck.UI.AutoHide
     [XmlRoot("AutoHide")]
     public sealed class AutoHideSettings
     {
+        /// <summary>Whether the module tab strip above the code area is shown.</summary>
+        [XmlAttribute] public bool TabsVisible { get; set; } = true;
+
         [XmlElement("Window")]
         public List<AutoHideEntry> Windows { get; set; } = new List<AutoHideEntry>();
 

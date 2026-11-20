@@ -1,4 +1,5 @@
-﻿using System.Linq;
+﻿using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Rubberduck.Interaction;
 using Rubberduck.Parsing.Annotations.Concrete;
@@ -18,19 +19,22 @@ namespace Rubberduck.UI.Command.ComCommands
         private readonly IIndenter _indenter;
         private readonly RubberduckParserState _state;
         private readonly IMessageBox _messageBox;
+        private readonly Rubberduck.UI.Progress.IProgressRunner _progress;
 
         public IndentCurrentProjectCommand(
             IVBE vbe, 
             IIndenter indenter, 
             RubberduckParserState state, 
             IVbeEvents vbeEvents, 
-            IMessageBox messageBox) 
+            IMessageBox messageBox,
+            Rubberduck.UI.Progress.IProgressRunner progress)
             : base(vbeEvents)
         {
             _vbe = vbe;
             _indenter = indenter;
             _state = state;
             _messageBox = messageBox;
+            _progress = progress;
 
             AddToCanExecuteEvaluation(SpecialEvaluateCanExecute);
         }
@@ -46,6 +50,8 @@ namespace Rubberduck.UI.Command.ComCommands
 
         protected override void OnExecute(object parameter)
         {
+            List<IVBComponent> components;
+            var ownsComponents = false; // wrappers from the parser's projects provider are shared and must not be disposed
             if (_state.IsDirty())
             {
                 if (!_messageBox.ConfirmYesNo(
@@ -54,7 +60,20 @@ namespace Rubberduck.UI.Command.ComCommands
                         false))
                     return;
 
-                _indenter.IndentCurrentProject();
+                // Same scope as IIndenter.IndentCurrentProject: every module of the active, unlocked project.
+                components = new List<IVBComponent>();
+                ownsComponents = true;
+                using (var project = _vbe.ActiveVBProject)
+                {
+                    if (project.IsWrappingNullReference || project.Protection == ProjectProtection.Locked)
+                    {
+                        return;
+                    }
+                    using (var vbComponents = project.VBComponents)
+                    {
+                        components.AddRange(vbComponents);
+                    }
+                }
             }
             else
             {                
@@ -63,9 +82,30 @@ namespace Rubberduck.UI.Command.ComCommands
                     !c.Annotations.Any(pta => pta.Annotation is NoIndentAnnotation) &&
                     c.ProjectId == _vbe.ActiveVBProject.ProjectId);
 
-                foreach (var componentDeclaration in componentDeclarations)
+                components = componentDeclarations
+                    .Select(declaration => _state.ProjectsProvider.Component(declaration.QualifiedName.QualifiedModuleName))
+                    .ToList();
+            }
+
+            // Indenting a whole project can take a while: the VBE is locked against input and the progress is shown.
+            try
+            {
+                _progress.Run("Rubberduck - Indent Project", components.Count, progress =>
                 {
-                    _indenter.Indent(_state.ProjectsProvider.Component(componentDeclaration.QualifiedName.QualifiedModuleName));
+                    for (var i = 0; i < components.Count && !progress.CancellationRequested; i++)
+                    {
+                        var component = components[i];
+                        progress.Report(i, component.Name);
+                        _indenter.Indent(component);
+                        progress.Report(i + 1, component.Name);
+                    }
+                });
+            }
+            finally
+            {
+                if (ownsComponents)
+                {
+                    components.ForEach(component => component.Dispose());
                 }
             }
 

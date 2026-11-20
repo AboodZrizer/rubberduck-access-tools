@@ -48,6 +48,18 @@ namespace Rubberduck.VBEditor.SafeComWrappers.Office8
 
         public int Index => IsWrappingNullReference ? 0 : Target.Index;
 
+        public int RowIndex
+        {
+            get => IsWrappingNullReference ? 0 : Target.RowIndex;
+            set
+            {
+                if (!IsWrappingNullReference)
+                {
+                    Target.RowIndex = value;
+                }
+            }
+        }
+
         public int Left
         {
             get => IsWrappingNullReference ? 0 : Target.Left;

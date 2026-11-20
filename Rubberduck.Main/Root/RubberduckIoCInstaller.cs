@@ -706,6 +706,12 @@ namespace Rubberduck.Root
                 .ImplementedBy<CodeWindowTracker>()
                 .LifestyleSingleton());
 
+            // The module tab strip is hosted above the code area by the layout manager (not a VBE tool window).
+            container.Register(Component.For<Rubberduck.UI.DockPanels.ModuleTabsPanelPresenter>().LifestyleSingleton());
+
+            // Long operations (indent project, ...) block VBE input and show progress.
+            container.Register(Component.For<Rubberduck.UI.Progress.IProgressRunner>().ImplementedBy<Rubberduck.UI.Progress.ProgressRunner>().LifestyleSingleton());
+
             // VS-style auto-hide edge bars for the VBE tool windows and the Rubberduck panels (one per add-in instance).
             container.Register(Component.For<Rubberduck.UI.AutoHide.IAutoHideManager>()
                 .UsingFactoryMethod(kernel => new Rubberduck.UI.AutoHide.AutoHideManager(

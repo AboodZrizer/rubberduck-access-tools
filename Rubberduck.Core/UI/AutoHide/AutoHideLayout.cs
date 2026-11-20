@@ -14,14 +14,18 @@ namespace Rubberduck.UI.AutoHide
     /// <summary>Space taken from the VBE code area (MDI client) and the rectangle of each edge bar, in the same coordinates.</summary>
     public sealed class EdgeReservation
     {
-        public EdgeReservation(Rectangle codeArea, IReadOnlyDictionary<EdgeSide, Rectangle> bars)
+        public EdgeReservation(Rectangle codeArea, IReadOnlyDictionary<EdgeSide, Rectangle> bars, Rectangle top = default)
         {
             CodeArea = codeArea;
             Bars = bars;
+            Top = top;
         }
 
         public Rectangle CodeArea { get; }
         public IReadOnlyDictionary<EdgeSide, Rectangle> Bars { get; }
+
+        /// <summary>Strip above the code area for the module tabs; empty when there is none.</summary>
+        public Rectangle Top { get; }
     }
 
     /// <summary>Pure geometry and decision rules of the auto-hide edge bars (no COM, no Win32).</summary>
@@ -31,8 +35,16 @@ namespace Rubberduck.UI.AutoHide
         /// Shrinks the VBE's own code area by one bar thickness on every side that has auto-hidden windows and places the
         /// bars in the freed strips, so a bar never covers code (VbeTabDock overlays the code area instead).
         /// </summary>
-        public static EdgeReservation Reserve(Rectangle natural, IEnumerable<EdgeSide> occupied, int thickness)
+        public static EdgeReservation Reserve(Rectangle natural, IEnumerable<EdgeSide> occupied, int thickness, int topHeight = 0)
         {
+            // The module tab strip sits directly above the code area, full width; the edge bars go below it.
+            var top = Rectangle.Empty;
+            if (topHeight > 0 && natural.Height - topHeight >= thickness * 6)
+            {
+                top = new Rectangle(natural.Left, natural.Top, natural.Width, topHeight);
+                natural = new Rectangle(natural.Left, natural.Top + topHeight, natural.Width, natural.Height - topHeight);
+            }
+
             var sides = new HashSet<EdgeSide>(occupied ?? Enumerable.Empty<EdgeSide>());
             var left = sides.Contains(EdgeSide.Left) ? thickness : 0;
             var right = sides.Contains(EdgeSide.Right) ? thickness : 0;
@@ -41,7 +53,7 @@ namespace Rubberduck.UI.AutoHide
             // Never reserve more than leaves a usable code area.
             if (natural.Width - left - right < thickness * 4 || natural.Height - bottom < thickness * 4)
             {
-                return new EdgeReservation(natural, new Dictionary<EdgeSide, Rectangle>());
+                return new EdgeReservation(natural, new Dictionary<EdgeSide, Rectangle>(), top);
             }
 
             var code = new Rectangle(natural.Left + left, natural.Top, natural.Width - left - right, natural.Height - bottom);
@@ -49,7 +61,7 @@ namespace Rubberduck.UI.AutoHide
             if (left > 0) bars[EdgeSide.Left] = new Rectangle(natural.Left, natural.Top, left, natural.Height - bottom);
             if (right > 0) bars[EdgeSide.Right] = new Rectangle(natural.Right - right, natural.Top, right, natural.Height - bottom);
             if (bottom > 0) bars[EdgeSide.Bottom] = new Rectangle(natural.Left, natural.Bottom - bottom, natural.Width, bottom);
-            return new EdgeReservation(code, bars);
+            return new EdgeReservation(code, bars, top);
         }
 
         /// <summary>

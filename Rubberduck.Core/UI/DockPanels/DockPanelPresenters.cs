@@ -152,19 +152,47 @@ namespace Rubberduck.UI.DockPanels
 
 namespace Rubberduck.UI.DockPanels
 {
-    /// <summary>Presenter of the module tab strip; shown at startup by <see cref="Rubberduck.AppMenu"/>.</summary>
-    public sealed class ModuleTabsPanelPresenter : DockPanelPresenterBase
+    /// <summary>
+    /// Presenter of the module tab strip. The strip is not a VBE tool window (those always get a caption bar and need
+    /// docking): it is handed to the code-area layout manager, which shows it in a strip reserved directly above the code.
+    /// Shown at startup by <see cref="Rubberduck.AppMenu"/>; Rubberduck > Windows > Module Tabs shows or hides it.
+    /// </summary>
+    public sealed class ModuleTabsPanelPresenter
     {
-        public ModuleTabsPanelPresenter(IVBE vbe, IAddIn addin, Rubberduck.UI.Tabs.ModuleTabsPanel panel, IConfigurationService<WindowSettings> settings,
+        private readonly Rubberduck.UI.Tabs.ModuleTabsPanel _panel;
+        private readonly Rubberduck.UI.AutoHide.IAutoHideManager _layout;
+
+        public ModuleTabsPanelPresenter(Rubberduck.UI.Tabs.ModuleTabsPanel panel,
             NavigatorPanelPresenter navigator, OpenModulesPanelPresenter openModules, ActivityPanelPresenter activity,
-            Rubberduck.UI.AutoHide.IAutoHideManager autoHide)
-            : base(vbe, addin, panel, settings)
+            Rubberduck.UI.AutoHide.IAutoHideManager layout)
         {
+            _panel = panel;
+            _layout = layout;
             panel.ShowNavigator = navigator.Show;
             panel.ShowOpenModules = openModules.Show;
             panel.ShowActivity = activity.Show;
-            panel.AutoHide = autoHide;
+            panel.AutoHide = layout;
         }
+
+        /// <summary>Height of the strip: one row of tabs (30 px at 96 DPI).</summary>
+        public static int StripHeight()
+        {
+            try
+            {
+                using (var graphics = System.Drawing.Graphics.FromHwnd(System.IntPtr.Zero))
+                {
+                    return (int)System.Math.Round(30 * graphics.DpiX / 96f);
+                }
+            }
+            catch (System.Exception)
+            {
+                return 30;
+            }
+        }
+
+        public void Show() => _layout.SetTopContent(_panel, StripHeight());
+
+        public void ToggleVisible() => _layout.TopContentVisible = !_layout.TopContentVisible;
     }
 
     [ComVisible(false)]
@@ -172,7 +200,7 @@ namespace Rubberduck.UI.DockPanels
     {
         private readonly ModuleTabsPanelPresenter _presenter;
         public ShowModuleTabsPanelCommand(ModuleTabsPanelPresenter presenter) { _presenter = presenter; }
-        protected override void OnExecute(object parameter) => _presenter.Show();
+        protected override void OnExecute(object parameter) => _presenter.ToggleVisible();
     }
 
     public sealed class ModuleTabsPanelCommandMenuItem : CommandMenuItemBase

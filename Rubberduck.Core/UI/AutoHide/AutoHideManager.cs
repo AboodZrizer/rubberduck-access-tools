@@ -45,6 +45,12 @@ namespace Rubberduck.UI.AutoHide
 
         /// <summary>Shows an auto-hidden window in its docked place, or collapses it again.</summary>
         void Toggle(string id);
+
+        /// <summary>Content shown in a strip directly above the code area (the module tabs), <paramref name="height"/> pixels high.</summary>
+        void SetTopContent(Control content, int height);
+
+        /// <summary>Shows or hides the strip above the code area (remembered per user).</summary>
+        bool TopContentVisible { get; set; }
     }
 
     /// <summary>One window the manager can auto-hide: a VBE window (by type) or a Rubberduck panel (by its presenter).</summary>
@@ -100,6 +106,9 @@ namespace Rubberduck.UI.AutoHide
         private bool _disposed;
         private int _failures;
         private ContextMenuStrip _menu;
+        private Control _topContent;
+        private int _topHeight;
+        private VbeChildHost _topHost;
 
         private sealed class State
         {
@@ -182,6 +191,28 @@ namespace Rubberduck.UI.AutoHide
                 Disengage(id, visible: true);
             }
             Tick();
+        }
+
+        public void SetTopContent(Control content, int height)
+        {
+            _topContent = content;
+            _topHeight = height;
+            Tick();
+        }
+
+        public bool TopContentVisible
+        {
+            get => _settings?.TabsVisible ?? true;
+            set
+            {
+                if (_settings == null || _settings.TabsVisible == value)
+                {
+                    return;
+                }
+                _settings.TabsVisible = value;
+                SaveSettings();
+                Tick();
+            }
         }
 
         public void SetSide(string id, EdgeSide side)
@@ -539,12 +570,14 @@ namespace Rubberduck.UI.AutoHide
                 _natural = current; // the VBE laid out its windows again
             }
 
-            var reservation = AutoHideLayout.Reserve(_natural, items.Keys, EdgeBar.ThicknessFor(DpiScale()));
+            var topHeight = _topContent != null && TopContentVisible ? _topHeight : 0;
+            var reservation = AutoHideLayout.Reserve(_natural, items.Keys, EdgeBar.ThicknessFor(DpiScale()), topHeight);
             if (reservation.CodeArea != current)
             {
                 MoveWindow(mdi, reservation.CodeArea.X, reservation.CodeArea.Y, reservation.CodeArea.Width, reservation.CodeArea.Height, true);
             }
             _applied = reservation.CodeArea;
+            PlaceTopContent(reservation.Top);
 
             foreach (EdgeSide side in Enum.GetValues(typeof(EdgeSide)))
             {
@@ -560,6 +593,30 @@ namespace Rubberduck.UI.AutoHide
                 bar.SetItems(list);
                 SetWindowPos(bar.Handle, HWND_TOP, rect.X, rect.Y, rect.Width, rect.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             }
+        }
+
+        private void PlaceTopContent(Rectangle rect)
+        {
+            if (_topContent == null)
+            {
+                return;
+            }
+            if (rect.IsEmpty)
+            {
+                if (_topHost != null && _topHost.IsHandleCreated)
+                {
+                    ShowWindow(_topHost.Handle, SW_HIDE);
+                }
+                return;
+            }
+            if (_topHost == null)
+            {
+                _topHost = new VbeChildHost(_main);
+                _topHost.CreateControl();
+                _topContent.Dock = DockStyle.Fill;
+                _topHost.Controls.Add(_topContent);
+            }
+            SetWindowPos(_topHost.Handle, HWND_TOP, rect.X, rect.Y, rect.Width, rect.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
 
         private EdgeBar GetBar(EdgeSide side)
@@ -598,6 +655,10 @@ namespace Rubberduck.UI.AutoHide
 
         private void HideBars()
         {
+            if (_topHost != null && _topHost.IsHandleCreated)
+            {
+                ShowWindow(_topHost.Handle, SW_HIDE);
+            }
             foreach (var bar in _bars.Values.Where(bar => bar.IsHandleCreated))
             {
                 ShowWindow(bar.Handle, SW_HIDE);
@@ -740,6 +801,13 @@ namespace Rubberduck.UI.AutoHide
             finally
             {
                 _disposed = true;
+                if (_topHost != null)
+                {
+                    // The content (the module tab panel) belongs to the IoC container; only the host is ours.
+                    _topHost.Controls.Clear();
+                    _topHost.Dispose();
+                    _topHost = null;
+                }
                 foreach (var bar in _bars.Values)
                 {
                     bar.Dispose();

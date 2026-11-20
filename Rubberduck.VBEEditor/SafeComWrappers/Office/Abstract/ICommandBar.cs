@@ -11,6 +11,8 @@ namespace Rubberduck.VBEditor.SafeComWrappers
         int Index { get; }
         int Top { get; set; }
         int Left { get; set; }
+        /// <summary>Docking row of the bar (MsoBarRow); 0 when floating or unknown.</summary>
+        int RowIndex { get; set; }
         int Width { get; set; }
         int Height { get; set; }
         bool IsBuiltIn { get; }

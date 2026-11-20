@@ -19,7 +19,7 @@ Its source (`src/*.cs`, `docs/ARCHITECTURE.md`, `KNOWN_LIMITATIONS.md`, `FEATURE
 | VbeTabDock feature | Rubberduck before | Decision | Result in Rubberduck |
 |---|---|---|---|
 | Owner-drawn tab strip (`TabStripControl`, `TabLayout`) | Toolbar of caption buttons | **Replaced** (clearly better) | `ModuleTabStrip` with a colour marker per component kind, an accented bold active tab, hover, an × on the active or hovered tab, middle-click close, tooltips (`Project.Module`), shrink-then-scroll overflow with ◀ ▶ arrows, mouse-wheel scrolling, a ▾ list of all windows, a ≡ menu, and DPI scaling. Geometry lives in `TabStripLayout` (pure and unit-tested). |
-| Strip hosting: floating window or overlay on the MDI client | n/a (toolbar) | **Not adopted** | Native VBE tool window (`ModuleTabsPanel`, ClassId `7D3B1C5E-…`). It never covers code, docks like any VBE window and is persisted by the VBE. |
+| Strip hosting: floating window or overlay on the MDI client | n/a (toolbar) | **Improved** | A child window of the VBE in a strip **reserved directly above the code area** (the MDI client is narrowed by one tab row). No caption bar, no docking step, exact height, and it never covers code. A first version used a VBE tool window, but those always have a caption bar and the VBE gives them a minimum height; replaced after user feedback. |
 | Tab context menu (close, close others, close all, pin) | Partly, in the Open Modules panel | **Added to the tabs** | Right-click menu: Close, Close Other Tabs, Close All Tabs, Pin/Unpin |
 | Pinned tabs | None | **Added** | Pinned tabs come first, are marked ●, cannot be closed by × or middle-click, and are skipped by Close Others / Close All |
 | Recently closed list and reopen | None | **Added** | Up to 10 entries (≡ menu: Reopen Last Closed Window and the Reopen Closed Window list). A rename is not counted as a close. |
@@ -42,21 +42,21 @@ AppMenu (Rubberduck.Core)                      lifecycle: Initialize on startup,
  ├─ RubberduckCommandBar      (existing)       parser status toolbar
  ├─ EditingCommandBar         "Rubberduck Editing"  VBE Indent/Outdent/Comment/Uncomment (by id) + Smart Indent buttons
  ├─ ICodeWindowTracker        polls VBE.CodePanes on the UI thread (WinForms timer, 400 ms) → ModuleTabsModel
- ├─ ModuleTabsPanelPresenter.Show()   at startup
+ ├─ ModuleTabsPanelPresenter.Show()   at startup: hands the tab panel to the layout manager (strip above the code)
  └─ IAutoHideManager.Start()          edge bars (EdgeBar, child windows of the VBE) + flyouts of auto-hidden windows
 DockPanelPresenterBase : DockableToolwindowPresenter (native VBE tool windows)
- ├─ ModuleTabsPanel   (7D3B1C5E-…)  ModuleTabStrip; renders model.DisplayTabs on tracker.Changed
+ (ModuleTabsPanel: ModuleTabStrip, renders model.DisplayTabs on tracker.Changed; hosted by VbeChildHost above the code, not a tool window)
  ├─ NavigatorPanel    (5C2F1A6E-…)  members of the active module from the parser
  ├─ OpenModulesPanel  (8E4D2B19-…)  open code windows; activate / close / close others
  └─ ActivityPanel     (2A7E9C3D-…)  live, redacted Rubberduck log of this session
-Rubberduck > Windows menu: Module Tabs / Navigator Panel / Open Modules Panel / Activity Panel
+Rubberduck > Windows menu: Module Tabs (show/hide the strip) / Navigator Panel / Open Modules Panel / Activity Panel
 ```
 
 ### Module Tabs
 - **Model** (`ModuleTabsModel`, pure): tabs in first-seen order, renames updated in place, the active window, pinned keys (`DisplayTabs` = pinned first), and a bounded recently-closed list. Titles get the project name only when the same module name is open in several projects. The key is `module:{ProjectId}/{Component}`, because code windows report HWnd = 0 and their caption changes when maximized.
 - **Tracker** (`CodeWindowTracker`): polling, `Activate` (`CodePane.Show`), `Close` (`Window.Close`), and `Reopen` (finds the component again by project id or name). A failing poll is retried on the next tick, and an unusable pane is skipped.
 - **Strip input**: a left click activates. A tab closes when the button is *released* over its × (left) or over the tab (middle). Verified in Access: a window closed during the mouse-down stays open, and the dock pane may take the capture of a left press, so a short timer also watches for the release.
-- **Compact drawing**: tabs use at most 30 px (DPI-scaled). How to dock the strip at the top and make it thinner (the VBE has no API for either) is behind the **?** button: tooltip on hover, balloon on click. Nothing is drawn below the tabs.
+- **Placement**: the strip is one tab row (30 px at 96 DPI) directly above the code area, in space taken from the MDI client by the code-area layout manager (`AutoHideManager`, which also places the edge bars). Usage help is behind the **?** button (tooltip on hover, balloon on click). Rubberduck > Windows > Module Tabs shows or hides it, and the choice is remembered (`TabsVisible` in `AutoHide.xml`).
 - **Open Modules panel**: Close, Close others, the Delete key and a row context menu (Go to window / Close / Close others). Closing runs after the click has been processed (verified: a code window closed from inside a tool window's click handling stays open, which is why both buttons did nothing before), and the focus returns to the list so several windows can be closed in a row.
 - **Docking**: on first show the base presenter docks every panel through `LinkedWindows.Add` (once per user; marker `%LOCALAPPDATA%\Rubberduck\DockPanels.initialized`). After that the VBE's own persisted layout applies.
 
@@ -75,12 +75,20 @@ Rubberduck > Windows menu: Module Tabs / Navigator Panel / Open Modules Panel / 
 - No new COM registration. The panels use Rubberduck's existing `DockableWindowHost`, so per-user (HKCU) installation is unchanged.
 
 ## 4. Limitations
-- The VBE has no API to place or size a docked tool window. The first dock position is the VBE's choice (bottom); the user drags the strip to the top once, and the VBE remembers it.
-- A tool window has a minimum height chosen by the VBE. The tab row is drawn compactly; the rest of the window stays empty.
+- The VBE has no API to place or size a docked tool window, which is why the tab strip is not one: it is a child window in space reserved above the code. Rubberduck's other panels remain VBE tool windows (docked where the VBE chooses, or auto-hidden to an edge bar).
 - Auto-hide: the flyout is a VBE floating tool window with the VBE's own caption bar (no slide animation). Turning auto-hide off docks the window again where the VBE chooses. While auto-hide is on, the code area is narrowed by one bar thickness (24 px at 96 DPI) on each side that has tabs.
 - Polling granularity: tab state follows mouse or keyboard changes within about 0.4 s.
 - No drag-to-reorder of tabs, and no tab state persisted across sessions (pins and the recently-closed list last for the session).
 - The managed UI Automation client shows the strip as a plain pane (it applies its own WinForms proxy). MSAA clients (screen readers using IAccessible) see the tabs, and that is what the UI test reads.
+
+### Toolbar placement
+- Rubberduck's toolbars are created `Temporary` (nothing written into the user's VBE toolbar customizations), so the VBE forgets where they were. As in VbeTabDock (`VbeToolbar.ReadPosition/RestorePosition`), the edge, row and offset (or floating position) and visibility of each bar are saved per user in `%APPDATA%\Rubberduck\CommandBars.xml`. Improvement over VbeTabDock: all bars are snapshotted **before** any is removed (removing one moves the others), and they are restored once all exist, in saved row order.
+
+### Long operations
+- `IProgressRunner` runs a long operation on the VBE thread (VBE COM objects are single-threaded) while the VBE and host main windows are disabled, so Windows discards all mouse and keyboard input to them. A progress window (current item, bar, count, Cancel) appears after 0.3 s, so short runs do not flash it. Between items only the progress window can be used (Cancel stops at the next item), and input is re-enabled in a `finally` block. Used by Smart Indenter > Current Project (module by module). Every run is logged with its duration.
+
+### Further modernization
+- See [docs/EDITOR_MODERNIZATION_STUDY.md](docs/EDITOR_MODERNIZATION_STUDY.md): options from object-model features to code-window overlays, an external-editor/language-server middleware and an embedded editor, and why patching VBA's binaries is rejected.
 
 ## 5. Verification
 See `BUILD_REPORT.md` for build, unit and real-Access UI results, and `docs/screenshots/` for the integrated UI captured from Access 64-bit with MZ-Tools loaded.

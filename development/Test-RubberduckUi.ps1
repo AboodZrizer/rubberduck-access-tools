@@ -91,12 +91,14 @@ public static class DlgWatch {
 # The Module Tabs strip is owner-drawn inside the "Rubberduck Module Tabs" VBE tool window; it exposes a PageTabList
 # named "Module tabs" with one PageTab per tab through MSAA (IAccessible), which is what these helpers read.
 # (The managed UI Automation client applies its own WinForms proxy and shows the strip as a plain pane.)
-function TabElements($vbe) { @([UiTabInput]::Tabs([IntPtr]$vbe.MainWindow.HWnd, 'Rubberduck Module Tabs')) }
+function TabElements($vbe) { $t = [UiTabInput]::Tabs([IntPtr]$vbe.MainWindow.HWnd); if ($t) { @($t) } else { @() } }
 function TabName($e) { $e.Name -replace '^● ', '' }
 function TabCaptions($vbe) { @(foreach ($e in TabElements $vbe) { TabName $e }) }
 function ActiveTab($vbe) { @(foreach ($e in TabElements $vbe) { if ($e.Selected) { TabName $e } }) | Select-Object -First 1 }
 function TabElement($vbe, [string]$name) { @(foreach ($e in TabElements $vbe) { if ((TabName $e) -eq $name) { $e } }) | Select-Object -First 1 }
-function TabWindowVisible($vbe) { @(foreach ($w in $vbe.Windows) { if ($w.Caption -eq 'Rubberduck Module Tabs' -and $w.Visible) { $w } }).Count -eq 1 }
+# The tab strip is a child window of the VBE above the code area (no VBE tool window, no caption bar).
+function TabWindowVisible($vbe) { $null -ne [UiTabInput]::Tabs([IntPtr]$vbe.MainWindow.HWnd) }
+
 function Click-Tab($vbe, [string]$name, [switch]$Middle) {
     $e = TabElement $vbe $name
     $x = $e.Left + [Math]::Min(25, [int]($e.Width / 3)); $y = $e.Top + [int]($e.Height / 2)
@@ -112,10 +114,11 @@ public static class UiTabInput {
   [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IAccessible o);
   [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible p, int start, int count, [Out] object[] children, out int obtained);
   static IntPtr Find(IntPtr root, string title) { IntPtr f = IntPtr.Zero; EnumChildWindows(root, (h, l) => { var t = new StringBuilder(128); GetWindowText(h, t, 128); if (t.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
-  public static List<TabInfo> Tabs(IntPtr vbeMain, string paneTitle) {
-    var result = new List<TabInfo>();
-    var pane = Find(vbeMain, paneTitle); if (pane == IntPtr.Zero) return result;
-    var hwnds = new List<IntPtr>(); EnumChildWindows(pane, (h, l) => { hwnds.Add(h); return true; }, IntPtr.Zero);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  // The strip is a child window of the VBE main window (above the code area); null when it is not shown.
+  public static List<TabInfo> Tabs(IntPtr vbeMain) {
+    var result = new List<TabInfo>(); var found = false;
+    var hwnds = new List<IntPtr>(); EnumChildWindows(vbeMain, (h, l) => { if (IsWindowVisible(h)) hwnds.Add(h); return true; }, IntPtr.Zero);
     var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
     foreach (var h in hwnds) {
       IAccessible acc; if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out acc) != 0 || acc == null) continue;
@@ -127,9 +130,9 @@ public static class UiTabInput {
         int state = (int)child.get_accState(0);
         result.Add(new TabInfo { Name = child.get_accName(0), Selected = (state & 0x2) != 0, Offscreen = (state & 0x10000) != 0, Left = x, Top = y, Width = w, Height = hh });
       }
-      break;
+      found = true; break;
     }
-    return result;
+    return found ? result : null;
   }
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
@@ -201,6 +204,44 @@ function ScreenShot($hwnd, [string]$name) {
     $bmp = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top); $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size); $bmp.Save($p, [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); Write-Output "  screenshot: $p"
 }
+# Long-operation checks: a helper process samples, while the (blocking) COM call runs, whether the VBE main window is
+# disabled and whether the progress window is up.
+$busySource = @'
+using System; using System.Runtime.InteropServices;
+public static class Busy {
+  [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  public static bool IsEnabled(IntPtr h) { return IsWindowEnabled(h); }
+  public static bool HasWindow(string title) { var h = FindWindow(null, title); return h != IntPtr.Zero && IsWindowVisible(h); }
+}
+'@
+Add-Type $busySource
+function Watch-Busy($hwnd, [string]$title) {
+    $ready = Join-Path $env:TEMP ("rd-busy-ready-" + [guid]::NewGuid().ToString('N'))
+    $stop = "$ready.stop"
+    $job = Start-Job -ArgumentList ([int64]$hwnd), $title, $ready, $stop, $busySource -ScriptBlock {
+        param($h, $title, $ready, $stop, $source)
+        Add-Type $source
+        New-Item -ItemType File $ready | Out-Null
+        $sawDisabled = $false; $sawProgress = $false; $deadline = (Get-Date).AddMinutes(5)
+        while (-not (Test-Path $stop) -and (Get-Date) -lt $deadline) {
+            if (-not [Busy]::IsEnabled([IntPtr]$h)) { $sawDisabled = $true }
+            if ([Busy]::HasWindow($title)) { $sawProgress = $true }
+            Start-Sleep -Milliseconds 10
+        }
+        [pscustomobject]@{ SawDisabled = $sawDisabled; SawProgress = $sawProgress }
+    }
+    $until = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path $ready) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    [pscustomobject]@{ Job = $job; Ready = $ready; Stop = $stop }
+}
+function Stop-Watch-Busy($watch) {
+    New-Item -ItemType File $watch.Stop -Force | Out-Null
+    $result = Receive-Job $watch.Job -Wait -AutoRemoveJob
+    Remove-Item $watch.Ready, $watch.Stop -ErrorAction SilentlyContinue
+    $result
+}
 function Find-Control($controls, [string]$pattern) {
     foreach ($c in $controls) {
         if (($c.Caption -replace '&', '') -like $pattern) { return $c }
@@ -218,6 +259,9 @@ Remove-Item $dialogLog -ErrorAction SilentlyContinue
 $autoHideFile = Join-Path $env:APPDATA 'Rubberduck\AutoHide.xml'
 $autoHideBackup = "$autoHideFile.uitest-backup"
 if (Test-Path $autoHideFile) { Move-Item $autoHideFile $autoHideBackup -Force }
+$barsFile = Join-Path $env:APPDATA 'Rubberduck\CommandBars.xml'
+$barsBackup = "$barsFile.uitest-backup"
+if (Test-Path $barsFile) { Copy-Item $barsFile $barsBackup -Force }
 $watcher = Start-DialogWatcher $accessPid $dialogLog
 try {
     $app.OpenCurrentDatabase($db)
@@ -236,7 +280,8 @@ try {
     Check 'MZ-Tools connected' ([bool]($mz -and $mz.Connect)) $(if (-not $mz) { 'MZ-Tools not registered' } else { '' })
     Check 'Editing toolbar present once' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 } 60)
     Check 'No legacy Module Tabs command bar' ((BarCount $vbe 'Rubberduck Module Tabs') -eq 0)
-    Check 'Module Tabs tool window visible once' (Wait-Until { TabWindowVisible $vbe } 30)
+    Check 'Module tab strip shown' (Wait-Until { TabWindowVisible $vbe } 30)
+    Check 'Module tabs are not a VBE tool window (no caption bar)' (@(foreach ($w in $vbe.Windows) { if ($w.Caption -eq 'Rubberduck Module Tabs' -and $w.Visible) { $w } }).Count -eq 0)
 
     # --- Editing toolbar content
     $edit = Bars $vbe 'Rubberduck Editing' | Select-Object -First 1
@@ -250,6 +295,9 @@ try {
     $opened = @($std[0], $std[1], $std[2])
     foreach ($c in $opened) { $c.CodeModule.CodePane.Show() }
     Check 'Tabs show the three open modules' (Wait-Until { (TabCaptions $vbe).Count -eq 3 } 10) ((TabCaptions $vbe) -join ', ')
+    $firstTab = TabElements $vbe | Select-Object -First 1
+    $codeArea = [Edge]::CodeArea([IntPtr]$hwnd)
+    Check 'Tab strip sits directly above the code area' ($firstTab -and ($firstTab.Top + $firstTab.Height) -le $codeArea.Top + 1 -and ($codeArea.Top - ($firstTab.Top + $firstTab.Height)) -le 8) ("tab bottom=$($firstTab.Top + $firstTab.Height) code top=$($codeArea.Top)")
     Check 'Active tab follows the active window' (Wait-Until { (ActiveTab $vbe) -eq $opened[2].Name } 5) ("active=" + (ActiveTab $vbe))
     Shot $hwnd '01-tabs-and-toolbars'
 
@@ -377,6 +425,35 @@ try {
     Start-Sleep -Seconds 2
     Shot $hwnd '02-panels-docked'
 
+    # --- long operation: Smart Indenter > Current Project locks the VBE and shows progress
+    $indent = Find-Control $vbe.CommandBars.Item('Menu Bar').Controls '*Current Project*'
+    # Parse first, so the command does not ask whether to continue without annotations.
+    $logMark = (Get-Item $logPath).Length
+    $refresh.Execute()
+    [void](Wait-Until {
+        $fs = [IO.File]::Open($logPath, 'Open', 'Read', 'ReadWrite'); [void]$fs.Seek($logMark, 'Begin')
+        $text = (New-Object IO.StreamReader($fs)).ReadToEnd(); $fs.Close()
+        $text -match "\|pid $accessPid\|[^\r\n]*Parsing run on thread \d+ completed"
+    } 90)
+    Start-Sleep -Seconds 1
+    if ($indent) {
+        $watch = Watch-Busy $hwnd 'Rubberduck - Indent Project'
+        $started = Get-Date
+        $indent.Execute()
+        $busy = Stop-Watch-Busy $watch
+        $took = [int]((Get-Date) - $started).TotalMilliseconds
+        Check 'Indent Project locks the VBE against input while it runs' ($busy.SawDisabled) ("took ${took} ms; progress window seen: $($busy.SawProgress)")
+        Check 'VBE usable again after Indent Project' (Wait-Until { [Busy]::IsEnabled([IntPtr]$hwnd) } 5)
+    } else { Check 'Indent Project menu item found' $false }
+
+    # --- toolbar placement is remembered across a reload (moved to the bottom edge, then restored at the end)
+    $editBar = (Bars $vbe 'Rubberduck Editing')[0]
+    $originalPosition = $editBar.Position; $originalRow = $editBar.RowIndex; $originalLeft = $editBar.Left; $originalTop = $editBar.Top
+    $editBar.Position = 3   # msoBarBottom
+    Start-Sleep -Milliseconds 500
+    $stateBar = (Bars $vbe 'Rubberduck')[0]
+    $stateBefore = "$($stateBar.Position)/$($stateBar.Top)/$($stateBar.Left)"
+
     # --- reload: disconnect and reconnect Rubberduck
     $rd.Connect = $false
     Check 'Toolbars removed on disconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 0 -and -not (TabWindowVisible $vbe) } 15)
@@ -385,6 +462,14 @@ try {
     Check 'Exactly one toolbar and one tab window after reconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 -and (TabWindowVisible $vbe) } 60) ("editing=" + (BarCount $vbe 'Rubberduck Editing'))
     Check 'Edge bars back once after reconnect' (Wait-Until { (EdgeTabs $vbe).Count -eq 3 } 15) ("edge tabs: " + (EdgeTabs $vbe).Count)
     Check 'Tabs repopulate after reconnect' (Wait-Until { (TabCaptions $vbe).Count -ge 1 } 15) ((TabCaptions $vbe) -join ', ')
+    $editBar = (Bars $vbe 'Rubberduck Editing')[0]
+    Check 'Editing toolbar comes back where the user left it' ($editBar.Position -eq 3) ("position after reload=$($editBar.Position)")
+    $stateBar = (Bars $vbe 'Rubberduck')[0]
+    $stateAfter = "$($stateBar.Position)/$($stateBar.Top)/$($stateBar.Left)"
+    Check 'The other Rubberduck toolbar keeps its exact place across the reload' ($stateAfter -eq $stateBefore) ("before=$stateBefore after=$stateAfter")
+    # Put it back exactly (edge, row, offset): the placement saved on exit is the user's original one again.
+    $editBar.Position = $originalPosition
+    if ($originalPosition -eq 4) { $editBar.Left = $originalLeft; $editBar.Top = $originalTop } else { $editBar.RowIndex = $originalRow; $editBar.Left = $originalLeft }
     Check 'MZ-Tools still connected after Rubberduck reload' ([bool]($mz -and $mz.Connect))
     Start-Sleep -Seconds 2
     Shot $hwnd '03-after-reload'
@@ -398,6 +483,8 @@ finally {
         $exited = $false
         try { $exited = (Get-Process -Id $accessPid -ErrorAction Stop).WaitForExit(60000) } catch { $exited = $true }
         Check 'Access exits cleanly' $exited
+        # Access saved the test's toolbar layout on exit: put the user's file back.
+        if (Test-Path $barsBackup) { Move-Item $barsBackup $barsFile -Force } elseif (Test-Path $barsFile) { Remove-Item $barsFile }
     }
     if ($watcher) { Stop-Job $watcher; Remove-Job $watcher -Force }
     if (Test-Path $dialogLog) { Get-Content $dialogLog | ForEach-Object { Check 'No unexpected modal dialog' $false $_ } }

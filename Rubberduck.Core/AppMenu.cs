@@ -51,8 +51,30 @@ namespace Rubberduck
         {
             InitializeRubberduckCommandBar();
             InitializeEditingCommandBar();
+            RestoreToolbarPlacements();
             InitializeModuleTabs();
             InitializeRubberduckMenus();
+        }
+
+        /// <summary>Puts Rubberduck's toolbars back where the user left them, top rows first so bars sharing an edge keep their order.</summary>
+        private void RestoreToolbarPlacements()
+        {
+            try
+            {
+                var bars = new AppCommandBarBase[] { _stateBar, _editingBar }.Where(bar => bar != null)
+                    .Select(bar => (Bar: bar, Saved: bar.SavedPlacement))
+                    .Where(item => item.Saved != null)
+                    .OrderBy(item => item.Saved.Position).ThenBy(item => item.Saved.Row).ThenBy(item => item.Saved.Top).ThenBy(item => item.Saved.Left)
+                    .ToList();
+                foreach (var item in bars)
+                {
+                    item.Bar.RestorePlacement();
+                }
+            }
+            catch (Exception exception)
+            {
+                _logger.Warn(exception, "Restoring the toolbar positions failed.");
+            }
         }
 
         private void InitializeModuleTabs()
@@ -208,6 +230,12 @@ namespace Rubberduck
 
             _parser.State.StateChanged -= OnParserStateChanged;
             _selectionService.SelectedDeclarationChanged -= OnSelectedDeclarationChange;
+
+            // Snapshot every toolbar's placement before any bar is removed (removing one moves the others).
+            foreach (var bar in new AppCommandBarBase[] { _stateBar, _editingBar }.Where(bar => bar != null))
+            {
+                bar.RememberPlacement();
+            }
 
             try
             {
