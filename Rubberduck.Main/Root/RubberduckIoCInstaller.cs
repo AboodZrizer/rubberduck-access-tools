@@ -701,11 +701,9 @@ namespace Rubberduck.Root
 
         private void RegisterModuleTabs(IWindsorContainer container)
         {
-            // One tracker per add-in instance (= per host process); shared by the tab toolbar and the dock panels.
+            // One tracker per add-in instance (= per host process); shared by the module tab strip and the dock panels.
             container.Register(Component.For<ICodeWindowTracker>()
                 .ImplementedBy<CodeWindowTracker>()
-                .LifestyleSingleton());
-            container.Register(Component.For<ModuleTabsCommandBar>()
                 .LifestyleSingleton());
         }
 
@@ -854,6 +852,7 @@ namespace Rubberduck.Root
                 typeof(CodeExplorerCommandMenuItem),
                 typeof(CodeMetricsCommandMenuItem),
                 typeof(ToDoExplorerCommandMenuItem),
+                typeof(Rubberduck.UI.DockPanels.ModuleTabsPanelCommandMenuItem),
                 typeof(Rubberduck.UI.DockPanels.NavigatorPanelCommandMenuItem),
                 typeof(Rubberduck.UI.DockPanels.OpenModulesPanelCommandMenuItem),
                 typeof(Rubberduck.UI.DockPanels.ActivityPanelCommandMenuItem)

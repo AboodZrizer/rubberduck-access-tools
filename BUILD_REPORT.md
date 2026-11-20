@@ -49,8 +49,24 @@ No product source code was changed for the baseline. The upstream build compiled
 | Dock panels: Navigator, Open Modules, Activity | Native VBE tool windows (existing `DockableWindowHost`, no new COM registration), docked into the VBE on first show. Opened from Rubberduck > Windows. |
 | Dev tooling | `development\benchmark\*` (generator, runner, ClrMD heap tool, comparison), `development\Test-RubberduckUi.ps1` (real-input UI test), `development\Publish-DevBuild.ps1`. |
 
+### VbeTabDock integration (branch `feature/vbetabdock-integration`, see [UI_ARCHITECTURE.md](UI_ARCHITECTURE.md) §2)
+| Change | Notes |
+|---|---|
+| Module Tabs toolbar replaced by an owner-drawn **tab strip in a VBE tool window** (`ModuleTabStrip`, `ModuleTabsPanel`, `TabStripLayout`) | Kind colours, an active-tab accent, × and middle-click close (on release), overflow shrink-then-scroll with arrows and a ▾ list, a ≡ menu, a context menu (close, close others, close all, pin), DPI scaling and MSAA accessibility. Shown at startup; also under Rubberduck > Windows > Module Tabs. `ModuleTabsCommandBar` removed (no duplicate tabs). |
+| Pinned tabs, recently closed list and reopen | `ModuleTabsModel` (pinned first, 10 recently closed, renames not counted as closes) and `CodeWindowTracker.Reopen`. |
+| Tracker hardening | Panes the VBE still lists after a close, but that throw DISP_E_BADCALLEE, are skipped when polling and closing. Before, one such pane stopped every tab from updating. |
+| Tests | 31 new unit tests (strip, layout, model, tracker). The UI test now reads the strip through MSAA and covers tab click, rename, close, middle-click, ×, reopen, VBE resize and reload. |
+
 ## Build and test results
-Latest (branch `feature/editor-productivity`):
+Latest (branch `feature/vbetabdock-integration`):
+- Build (Release, full solution): **succeeded, 0 errors**.
+- RubberduckTests: **9155 passed, 0 failed, 31 skipped** (9186 total; 31 new on this branch, 51 in category `ModuleTabs`).
+- RubberduckTestsCodeAnalysis: **71 passed, 0 failed**.
+- Real Access 2024 x64 UI test with MZ-Tools loaded: **34/34 passed**. No legacy tabs toolbar; the tab window is present once; tabs follow open, activate and rename; a real mouse click on a tab activates its window; close via COM, middle-click and ×; a reopened module gets its tab back; tabs survive shrinking and enlarging the VBE; edit and Smart Indent buttons; the three panels open docked; disconnect removes toolbars and the tab window; reconnect restores exactly one of each and the tabs repopulate; MZ-Tools stays connected; Access exits cleanly. Screenshots: `docs\screenshots\01-*`, `01b-*`, `02-*`, `03-*`, `04-*`.
+- Two Access instances at the same time: each VBE shows only its own tabs, closing a window in one does not affect the other, and both processes exit.
+- Docking: dragging the strip's title bar to the top edge docks it above the code window, and the VBE restores that position in later sessions (verified).
+
+Previous (branch `feature/editor-productivity`):
 - Build (Release): **succeeded, 0 errors** (only `Rubberduck.Deployment` was blocked by a running Excel holding the add-in DLLs; the staged build in `Rubberduck.Deployment\bin-dev2` was used for Access testing).
 - RubberduckTests: **9124 passed, 0 failed, 31 skipped** (9155 total; 56 new tests on this branch).
 - RubberduckTestsCodeAnalysis: **71 passed, 0 failed**.
@@ -104,8 +120,8 @@ Official installer path: `Rubberduck.Deployment\InnoSetup\Rubberduck.Installer.B
 7. Logging: `Logging.xml` changes apply on the next add-in load (no hot reload). The settings-dialog level applies immediately.
 8. Logging: with `Async=true`, entries still queued when the host process is killed (not closed) are lost. A normal close flushes them.
 9. Logging: old logs in `%APPDATA%\Rubberduck\Logs` are not migrated or deleted.
-10. Module tabs are VBE toolbar buttons (no drag-reorder or per-tab close glyph); state updates within about 0.4 s (polling).
-11. The VBE has no API for choosing a tool window's dock side. Panels are docked into the main window on first show (the VBE stacks them at the bottom) and the user can drag them; the VBE then remembers the layout.
+10. Module tabs: no drag-to-reorder; pins and the recently-closed list last for the session only; state updates within about 0.4 s (polling). The managed UI Automation client shows the strip as a plain pane; MSAA exposes the tabs.
+11. The VBE has no API to choose a tool window's dock side or set its height (`Height` fails with E_FAIL when docked). The tab window and panels are docked into the main window on first show (the VBE puts them at the bottom). Dragging the tab window to the top edge once docks it there for good; the strip draws compactly and shows that hint in the unused height.
 12. Copies of VBE built-in controls on add-in toolbars do not run their command in the VBE, so the edit buttons run the original VBE commands through `FindControl(Id).Execute()`.
 13. Non-admin test under a standard Windows account is still pending (requires an account I cannot create). Before running `Run-NonAdminCheck.ps1` as that user, remove the dev HKLM registration from an elevated prompt (`Register-RubberduckDev.ps1 -Unregister`); the check refuses to run while HKLM entries exist.
 14. xlarge (211k lines) full benchmark not completed (about 2 hours per run).

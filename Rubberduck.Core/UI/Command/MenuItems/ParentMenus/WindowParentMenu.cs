@@ -19,6 +19,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
          CodeExplorer,
          CodeMetrics,
          ToDoExplorer,
+         ModuleTabsPanel,
          NavigatorPanel,
          OpenModulesPanel,
          ActivityPanel

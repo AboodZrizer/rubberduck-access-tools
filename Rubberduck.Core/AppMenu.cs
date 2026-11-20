@@ -12,6 +12,7 @@ using Rubberduck.UI.Command.MenuItems;
 using Rubberduck.UI.Command.MenuItems.CommandBars;
 using Rubberduck.UI.Command.MenuItems.ParentMenus;
 using Rubberduck.UI.Tabs;
+using Rubberduck.UI.DockPanels;
 
 namespace Rubberduck
 {
@@ -25,18 +26,18 @@ namespace Rubberduck
 
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
-        private readonly ModuleTabsCommandBar _tabsBar;
+        private readonly ModuleTabsPanelPresenter _tabsPanel;
         private readonly ICodeWindowTracker _codeWindowTracker;
 
         public AppMenu(IEnumerable<IParentMenuItem> menus, IParseCoordinator parser, ISelectionChangeService selectionService, RubberduckCommandBar stateBar,
-            EditingCommandBar editingBar, ModuleTabsCommandBar tabsBar, ICodeWindowTracker codeWindowTracker)
+            EditingCommandBar editingBar, ModuleTabsPanelPresenter tabsPanel, ICodeWindowTracker codeWindowTracker)
         {
             _menus = menus.ToList();
             _parser = parser;
             _selectionService = selectionService;
             _stateBar = stateBar;
             _editingBar = editingBar;
-            _tabsBar = tabsBar;
+            _tabsPanel = tabsPanel;
             _codeWindowTracker = codeWindowTracker;
 
             _parser.State.StateChanged += OnParserStateChanged;
@@ -55,11 +56,12 @@ namespace Rubberduck
         {
             try
             {
-                _tabsBar?.Initialize();
+                _codeWindowTracker?.Start();
+                _tabsPanel?.Show();
             }
             catch (Exception exception)
             {
-                _logger.Error(exception, $"Initializing the {ModuleTabsCommandBar.ToolbarName} toolbar failed.");
+                _logger.Error(exception, "Initializing the module tabs failed.");
             }
         }
 
@@ -208,11 +210,11 @@ namespace Rubberduck
             {
                 // Stop polling before the toolbar goes away and before the VBE wrappers are released.
                 _codeWindowTracker?.Dispose();
-                _tabsBar?.Dispose();
+
             }
             catch (Exception exception)
             {
-                _logger.Error(exception, $"Removing the {ModuleTabsCommandBar.ToolbarName} toolbar failed.");
+                _logger.Error(exception, "Stopping the module tab tracker failed.");
             }
 
             RemoveMenus();

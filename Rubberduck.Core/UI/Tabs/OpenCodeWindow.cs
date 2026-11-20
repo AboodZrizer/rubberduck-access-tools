@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Rubberduck.VBEditor;
+using Rubberduck.VBEditor.SafeComWrappers;
 
 namespace Rubberduck.UI.Tabs
 {
@@ -8,21 +10,34 @@ namespace Rubberduck.UI.Tabs
     public sealed class OpenCodeWindow : IEquatable<OpenCodeWindow>
     {
         public OpenCodeWindow(string key, string projectName, string moduleName, bool isActive)
+            : this(key, projectName, moduleName, isActive, ComponentType.Undefined, default)
+        {
+        }
+
+        public OpenCodeWindow(string key, string projectName, string moduleName, bool isActive, ComponentType kind, QualifiedModuleName module)
         {
             Key = key ?? throw new ArgumentNullException(nameof(key));
             ProjectName = projectName ?? string.Empty;
             ModuleName = moduleName ?? string.Empty;
             IsActive = isActive;
+            Kind = kind;
+            Module = module;
         }
 
-        /// <summary>Stable identity of the code window (its window handle, or its caption when no handle is available).</summary>
+        /// <summary>Stable identity of the code window (project id + module name).</summary>
         public string Key { get; }
         public string ProjectName { get; }
         public string ModuleName { get; }
         public bool IsActive { get; }
 
+        /// <summary>Kind of component (standard module, class, form, document), used for the tab's colour marker.</summary>
+        public ComponentType Kind { get; }
+
+        /// <summary>The module shown in the window (used to reopen it after it was closed).</summary>
+        public QualifiedModuleName Module { get; }
+
         public bool Equals(OpenCodeWindow other) =>
-            other != null && Key == other.Key && ProjectName == other.ProjectName && ModuleName == other.ModuleName && IsActive == other.IsActive;
+            other != null && Key == other.Key && ProjectName == other.ProjectName && ModuleName == other.ModuleName && IsActive == other.IsActive && Kind == other.Kind;
 
         public override bool Equals(object obj) => Equals(obj as OpenCodeWindow);
         public override int GetHashCode() => Key.GetHashCode();
@@ -32,7 +47,45 @@ namespace Rubberduck.UI.Tabs
     /// <summary>The ordered set of open code windows and the logic that maps polls of the VBE onto stable tabs.</summary>
     public sealed class ModuleTabsModel
     {
+        public const int MaxRecentlyClosed = 10;
+
         private readonly List<OpenCodeWindow> _tabs = new List<OpenCodeWindow>();
+        private readonly List<OpenCodeWindow> _recentlyClosed = new List<OpenCodeWindow>();
+        private readonly HashSet<string> _pinned = new HashSet<string>();
+
+        /// <summary>Tabs in display order: pinned tabs first (in their own order), then the others.</summary>
+        public IReadOnlyList<OpenCodeWindow> DisplayTabs =>
+            _tabs.Where(tab => _pinned.Contains(tab.Key)).Concat(_tabs.Where(tab => !_pinned.Contains(tab.Key))).ToList();
+
+        /// <summary>Code windows closed during this session, most recent first (at most <see cref="MaxRecentlyClosed"/>).</summary>
+        public IReadOnlyList<OpenCodeWindow> RecentlyClosed => _recentlyClosed;
+
+        public bool IsPinned(string key) => key != null && _pinned.Contains(key);
+
+        /// <summary>Pins or unpins an open tab. Pinned tabs are shown first and ignore close requests from the strip.</summary>
+        public bool TogglePin(string key)
+        {
+            if (key == null || _tabs.All(tab => tab.Key != key))
+            {
+                return false;
+            }
+            if (!_pinned.Remove(key))
+            {
+                _pinned.Add(key);
+            }
+            return true;
+        }
+
+        /// <summary>Removes and returns the most recently closed window that is not open again (null if none).</summary>
+        public OpenCodeWindow TakeRecentlyClosed()
+        {
+            var next = _recentlyClosed.FirstOrDefault();
+            if (next != null)
+            {
+                _recentlyClosed.RemoveAt(0);
+            }
+            return next;
+        }
 
         public IReadOnlyList<OpenCodeWindow> Tabs => _tabs;
 
@@ -87,6 +140,20 @@ namespace Rubberduck.UI.Tabs
             {
                 return false;
             }
+
+            // Windows that disappeared (and were not renamed) become "recently closed", most recent first.
+            var renamedKeys = new HashSet<string>(renamedFrom.Keys);
+            foreach (var closed in _tabs.Where(tab => !updated.Any(u => u.Key == tab.Key) && !renamedKeys.Contains(tab.Key)))
+            {
+                _recentlyClosed.RemoveAll(entry => entry.Key == closed.Key);
+                _recentlyClosed.Insert(0, closed);
+            }
+            if (_recentlyClosed.Count > MaxRecentlyClosed)
+            {
+                _recentlyClosed.RemoveRange(MaxRecentlyClosed, _recentlyClosed.Count - MaxRecentlyClosed);
+            }
+            _recentlyClosed.RemoveAll(entry => updated.Any(u => u.Key == entry.Key));
+            _pinned.RemoveWhere(key => updated.All(u => u.Key != key));
 
             _tabs.Clear();
             _tabs.AddRange(updated);

@@ -1,12 +1,12 @@
-<#
+﻿<#
 .SYNOPSIS
-  Real-Access integration test of Rubberduck's Editing toolbar, Module Tabs toolbar and dock panels.
+  Real-Access integration test of Rubberduck's Editing toolbar, Module Tabs tool window and dock panels.
 
 .DESCRIPTION
   Opens <Database> in Access (64-bit), shows the VBE and checks, against the live VBE object model:
     - the "Rubberduck Editing" toolbar exists once, contains the VBE built-in Indent/Outdent/Comment/Uncomment controls
       and the Rubberduck Smart Indenter buttons; Comment Block / Uncomment Block / Smart Indent change the code as expected;
-    - the "Rubberduck Module Tabs" toolbar shows one tab per open code window, follows activation, opening, closing and
+    - the "Rubberduck Module Tabs" tool window (owner-drawn strip, read via UI Automation) shows one tab per open code window, follows activation, opening, closing and
       renaming of modules, and activates a window when a tab is clicked;
     - the Navigator / Open Modules / Activity panels open as VBE tool windows and list the expected content
       (checked through the add-in's Activity log and the VBE window list);
@@ -87,15 +87,56 @@ public static class DlgWatch {
         }
     }
 }
-function TabCaptions($vbe) {
-    $bar = Bars $vbe 'Rubberduck Module Tabs' | Select-Object -First 1
-    if (-not $bar) { return @() }
-    @(foreach ($c in $bar.Controls) { if ($c.Tag -like 'Rubberduck.ModuleTab:*') { $c.Caption } })
+# The Module Tabs strip is owner-drawn inside the "Rubberduck Module Tabs" VBE tool window; it exposes a PageTabList
+# named "Module tabs" with one PageTab per tab through MSAA (IAccessible), which is what these helpers read.
+# (The managed UI Automation client applies its own WinForms proxy and shows the strip as a plain pane.)
+function TabElements($vbe) { @([UiTabInput]::Tabs([IntPtr]$vbe.MainWindow.HWnd, 'Rubberduck Module Tabs')) }
+function TabName($e) { $e.Name -replace '^● ', '' }
+function TabCaptions($vbe) { @(foreach ($e in TabElements $vbe) { TabName $e }) }
+function ActiveTab($vbe) { @(foreach ($e in TabElements $vbe) { if ($e.Selected) { TabName $e } }) | Select-Object -First 1 }
+function TabElement($vbe, [string]$name) { @(foreach ($e in TabElements $vbe) { if ((TabName $e) -eq $name) { $e } }) | Select-Object -First 1 }
+function TabWindowVisible($vbe) { @(foreach ($w in $vbe.Windows) { if ($w.Caption -eq 'Rubberduck Module Tabs' -and $w.Visible) { $w } }).Count -eq 1 }
+function Click-Tab($vbe, [string]$name, [switch]$Middle) {
+    $e = TabElement $vbe $name
+    $x = $e.Left + [Math]::Min(25, [int]($e.Width / 3)); $y = $e.Top + [int]($e.Height / 2)
+    if ($Middle) { [UiTabInput]::MiddleClick($x, $y) } else { [UiTabInput]::Click($x, $y) }
 }
-function ActiveTab($vbe) {
-    $bar = Bars $vbe 'Rubberduck Module Tabs' | Select-Object -First 1
-    @(foreach ($c in $bar.Controls) { if ($c.Tag -like 'Rubberduck.ModuleTab:*' -and $c.State -eq -1) { $c.Caption } }) | Select-Object -First 1
+Add-Type -ReferencedAssemblies Accessibility @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices; using Accessibility;
+public class TabInfo { public string Name; public bool Selected; public bool Offscreen; public int Left, Top, Width, Height; }
+public static class UiTabInput {
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr p, EnumProc f, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IAccessible o);
+  [DllImport("oleacc.dll")] static extern int AccessibleChildren(IAccessible p, int start, int count, [Out] object[] children, out int obtained);
+  static IntPtr Find(IntPtr root, string title) { IntPtr f = IntPtr.Zero; EnumChildWindows(root, (h, l) => { var t = new StringBuilder(128); GetWindowText(h, t, 128); if (t.ToString() == title) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
+  public static List<TabInfo> Tabs(IntPtr vbeMain, string paneTitle) {
+    var result = new List<TabInfo>();
+    var pane = Find(vbeMain, paneTitle); if (pane == IntPtr.Zero) return result;
+    var hwnds = new List<IntPtr>(); EnumChildWindows(pane, (h, l) => { hwnds.Add(h); return true; }, IntPtr.Zero);
+    var iid = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71");
+    foreach (var h in hwnds) {
+      IAccessible acc; if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref iid, out acc) != 0 || acc == null) continue;
+      if (!(acc.get_accRole(0) is int) || (int)acc.get_accRole(0) != 0x3C || acc.get_accName(0) != "Module tabs") continue;
+      int n = acc.accChildCount; var kids = new object[n]; int got; AccessibleChildren(acc, 0, n, kids, out got);
+      for (int i = 0; i < got; i++) {
+        var child = kids[i] as IAccessible; if (child == null) continue;
+        int x, y, w, hh; child.accLocation(out x, out y, out w, out hh, 0);
+        int state = (int)child.get_accState(0);
+        result.Add(new TabInfo { Name = child.get_accName(0), Selected = (state & 0x2) != 0, Offscreen = (state & 0x10000) != 0, Left = x, Top = y, Width = w, Height = hh });
+      }
+      break;
+    }
+    return result;
+  }
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+  static void Do(int x, int y, uint down, uint up) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(down, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(60); mouse_event(up, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(300); }
+  public static void Click(int x, int y) { Do(x, y, 0x02, 0x04); }
+  public static void MiddleClick(int x, int y) { Do(x, y, 0x20, 0x40); }
 }
+'@
 function Find-Control($controls, [string]$pattern) {
     foreach ($c in $controls) {
         if (($c.Caption -replace '&', '') -like $pattern) { return $c }
@@ -126,7 +167,8 @@ try {
     Check 'Rubberduck connected' (Wait-Until { $rd.Connect } 60)
     Check 'MZ-Tools connected' ([bool]($mz -and $mz.Connect)) $(if (-not $mz) { 'MZ-Tools not registered' } else { '' })
     Check 'Editing toolbar present once' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 } 60)
-    Check 'Module Tabs toolbar present once' ((BarCount $vbe 'Rubberduck Module Tabs') -eq 1)
+    Check 'No legacy Module Tabs command bar' ((BarCount $vbe 'Rubberduck Module Tabs') -eq 0)
+    Check 'Module Tabs tool window visible once' (Wait-Until { TabWindowVisible $vbe } 30)
 
     # --- Editing toolbar content
     $edit = Bars $vbe 'Rubberduck Editing' | Select-Object -First 1
@@ -144,10 +186,8 @@ try {
     Shot $hwnd '01-tabs-and-toolbars'
 
     # --- click a tab
-    $bar = Bars $vbe 'Rubberduck Module Tabs' | Select-Object -First 1
-    $target = @(foreach ($c in $bar.Controls) { if ($c.Caption -eq $opened[0].Name) { $c } })[0]
     [void][UiInput]::Foreground([IntPtr]$hwnd)
-    Click-Control $target                                   # real mouse click on the tab
+    Click-Tab $vbe $opened[0].Name                          # real mouse click on the owner-drawn tab
     Check 'Clicking a tab activates its code window' (Wait-Until { $vbe.ActiveCodePane.CodeModule.Parent.Name -eq $opened[0].Name } 10) ("active pane=" + $vbe.ActiveCodePane.CodeModule.Parent.Name)
     Check 'Tab selection synchronised after click' (Wait-Until { (ActiveTab $vbe) -eq $opened[0].Name } 5)
 
@@ -159,6 +199,26 @@ try {
     # --- close a window
     $opened[2].CodeModule.CodePane.Window.Close()
     Check 'Closing a code window removes its tab' (Wait-Until { (TabCaptions $vbe).Count -eq 2 } 5) ((TabCaptions $vbe) -join ', ')
+    # --- middle-click closes a tab and its window; reopening the module brings the tab back
+    $opened[2].CodeModule.CodePane.Show()
+    [void](Wait-Until { (TabCaptions $vbe).Count -eq 3 } 5)
+    Click-Tab $vbe $opened[2].Name -Middle
+    Check 'Middle-click on a tab closes its code window' (Wait-Until { (TabCaptions $vbe).Count -eq 2 -and -not ((TabCaptions $vbe) -contains $opened[2].Name) } 5) ((TabCaptions $vbe) -join ', ')
+    $opened[2].CodeModule.CodePane.Show()
+    Check 'Reopened module gets its tab back' (Wait-Until { (TabCaptions $vbe) -contains $opened[2].Name } 5) ((TabCaptions $vbe) -join ', ')
+    # --- the close box (×) of a tab closes its window too
+    $x = TabElement $vbe $opened[2].Name
+    [UiTabInput]::Click($x.Left + $x.Width - 12, $x.Top + [int]($x.Height / 2))
+    Check 'Clicking a tab close box closes its code window' (Wait-Until { -not ((TabCaptions $vbe) -contains $opened[2].Name) } 5) ((TabCaptions $vbe) -join ', ')
+    $opened[2].CodeModule.CodePane.Show()
+    [void](Wait-Until { (TabCaptions $vbe) -contains $opened[2].Name } 5)
+
+    # --- resizing the VBE keeps the strip and its tabs
+    [void][UiNative]::MoveWindow([IntPtr]$hwnd, 20, 20, 900, 650, $true); Start-Sleep -Seconds 2
+    Check 'Tabs survive shrinking the VBE window' ((TabWindowVisible $vbe) -and (TabCaptions $vbe).Count -eq 3) ((TabCaptions $vbe) -join ', ')
+    Shot $hwnd '01b-tabs-small-window'
+    [void][UiNative]::MoveWindow([IntPtr]$hwnd, 20, 20, 1500, 950, $true); Start-Sleep -Seconds 2
+    Check 'Tabs survive enlarging the VBE window' ((TabWindowVisible $vbe) -and (TabCaptions $vbe).Count -eq 3) ((TabCaptions $vbe) -join ', ')
 
     # --- Editing toolbar buttons, driven with real mouse/keyboard input exactly like a user.
     #     (The VBE runs its editing commands only for the focused code pane, so COM calls alone cannot test them.)
@@ -218,9 +278,10 @@ try {
 
     # --- reload: disconnect and reconnect Rubberduck
     $rd.Connect = $false
-    Check 'Toolbars removed on disconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 0 -and (BarCount $vbe 'Rubberduck Module Tabs') -eq 0 } 15)
+    Check 'Toolbars removed on disconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 0 -and -not (TabWindowVisible $vbe) } 15)
     $rd.Connect = $true
-    Check 'Exactly one of each toolbar after reconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 -and (BarCount $vbe 'Rubberduck Module Tabs') -eq 1 } 60) ("editing=" + (BarCount $vbe 'Rubberduck Editing') + " tabs=" + (BarCount $vbe 'Rubberduck Module Tabs'))
+    Check 'Exactly one toolbar and one tab window after reconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 -and (TabWindowVisible $vbe) } 60) ("editing=" + (BarCount $vbe 'Rubberduck Editing'))
+    Check 'Tabs repopulate after reconnect' (Wait-Until { (TabCaptions $vbe).Count -ge 1 } 15) ((TabCaptions $vbe) -join ', ')
     Check 'MZ-Tools still connected after Rubberduck reload' ([bool]($mz -and $mz.Connect))
     Start-Sleep -Seconds 2
     Shot $hwnd '03-after-reload'

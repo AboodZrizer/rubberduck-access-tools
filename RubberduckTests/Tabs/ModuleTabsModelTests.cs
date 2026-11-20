@@ -100,6 +100,86 @@ namespace RubberduckTests.Tabs
         }
 
         [Test]
+        public void PinnedTabsAreDisplayedFirst()
+        {
+            var model = new ModuleTabsModel();
+            model.Update(new[] { W("a", "A"), W("b", "B"), W("c", "C") });
+
+            Assert.IsTrue(model.TogglePin("c"));
+
+            CollectionAssert.AreEqual(new[] { "C", "A", "B" }, model.DisplayTabs.Select(t => t.ModuleName));
+            Assert.IsTrue(model.IsPinned("c"));
+            model.TogglePin("c");
+            Assert.IsFalse(model.IsPinned("c"));
+        }
+
+        [Test]
+        public void PinningAnUnknownTabFails()
+        {
+            Assert.IsFalse(new ModuleTabsModel().TogglePin("nope"));
+        }
+
+        [Test]
+        public void ClosedWindowsAreRememberedMostRecentFirst()
+        {
+            var model = new ModuleTabsModel();
+            model.Update(new[] { W("a", "A"), W("b", "B"), W("c", "C") });
+            model.Update(new[] { W("b", "B"), W("c", "C") });
+            model.Update(new[] { W("c", "C") });
+
+            CollectionAssert.AreEqual(new[] { "B", "A" }, model.RecentlyClosed.Select(t => t.ModuleName));
+            Assert.AreEqual("B", model.TakeRecentlyClosed().ModuleName);
+            CollectionAssert.AreEqual(new[] { "A" }, model.RecentlyClosed.Select(t => t.ModuleName));
+        }
+
+        [Test]
+        public void ReopenedWindowLeavesTheClosedList()
+        {
+            var model = new ModuleTabsModel();
+            model.Update(new[] { W("a", "A"), W("b", "B") });
+            model.Update(new[] { W("b", "B") });
+
+            model.Update(new[] { W("b", "B"), W("a", "A") });
+
+            Assert.AreEqual(0, model.RecentlyClosed.Count);
+        }
+
+        [Test]
+        public void RenameIsNotRecordedAsClosed()
+        {
+            var model = new ModuleTabsModel();
+            model.Update(new[] { W("p/M1", "M1"), W("p/M2", "M2") });
+
+            model.Update(new[] { W("p/M1", "M1"), W("p/X", "X") });
+
+            Assert.AreEqual(0, model.RecentlyClosed.Count);
+        }
+
+        [Test]
+        public void ClosedListIsBounded()
+        {
+            var model = new ModuleTabsModel();
+            for (var i = 0; i < ModuleTabsModel.MaxRecentlyClosed + 5; i++)
+            {
+                model.Update(new[] { W("k" + i, "M" + i, project: "P" + i) });   // distinct projects: not a rename
+            }
+
+            Assert.AreEqual(ModuleTabsModel.MaxRecentlyClosed, model.RecentlyClosed.Count);
+        }
+
+        [Test]
+        public void ClosingAPinnedTabUnpinsIt()
+        {
+            var model = new ModuleTabsModel();
+            model.Update(new[] { W("a", "A"), W("b", "B") });
+            model.TogglePin("a");
+
+            model.Update(new[] { W("b", "B") });
+
+            Assert.IsFalse(model.IsPinned("a"));
+        }
+
+        [Test]
         public void NoActiveWindowWhenNoneIsActive()
         {
             var model = new ModuleTabsModel();

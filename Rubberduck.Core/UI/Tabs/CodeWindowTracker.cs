@@ -25,6 +25,12 @@ namespace Rubberduck.UI.Tabs
 
         /// <summary>Closes the code window with the given key. Returns false if it is no longer open.</summary>
         bool Close(string key);
+
+        /// <summary>Reopens (shows) the code window of a module that is no longer open. Returns false if the module no longer exists.</summary>
+        bool Reopen(OpenCodeWindow window);
+
+        /// <summary>Raises <see cref="Changed"/> after a change that polling cannot see (e.g. pinning a tab).</summary>
+        void NotifyChanged();
     }
 
     /// <summary>
@@ -108,7 +114,7 @@ namespace Rubberduck.UI.Tabs
             {
                 if (activePane != null && !activePane.IsWrappingNullReference)
                 {
-                    activeKey = KeyOf(activePane);
+                    activeKey = TryKeyOf(activePane);
                 }
             }
 
@@ -117,20 +123,57 @@ namespace Rubberduck.UI.Tabs
                 foreach (var pane in panes)
                 {
                     using (pane)
-                    using (var window = pane.Window)
                     {
-                        if (window == null || window.IsWrappingNullReference || !window.IsVisible)
+                        var window = TryDescribe(pane, activeKey);
+                        if (window != null)
                         {
-                            continue;
+                            result.Add(window);
                         }
-
-                        var key = KeyOf(pane);
-                        var module = pane.QualifiedModuleName;
-                        result.Add(new OpenCodeWindow(key, module.ProjectName, module.ComponentName, key == activeKey));
                     }
                 }
             }
             return result;
+        }
+
+        /// <summary>
+        /// Describes one open code window, or returns null if it is not visible or no longer usable.
+        /// </summary>
+        /// <remarks>
+        /// Verified in Access x64: right after a code window is closed the VBE can still list its pane in
+        /// <c>VBE.CodePanes</c>, and that pane's members fail with DISP_E_BADCALLEE. One such pane must not fail the
+        /// whole poll, or no tab would be updated until it disappears.
+        /// </remarks>
+        private static OpenCodeWindow TryDescribe(ICodePane pane, string activeKey)
+        {
+            try
+            {
+                using (var window = pane.Window)
+                {
+                    if (window == null || window.IsWrappingNullReference || !window.IsVisible)
+                    {
+                        return null;
+                    }
+                }
+                var key = KeyOf(pane);
+                var module = pane.QualifiedModuleName;
+                return new OpenCodeWindow(key, module.ProjectName, module.ComponentName, key == activeKey, module.ComponentType, module);
+            }
+            catch (COMException)
+            {
+                return null;
+            }
+        }
+
+        private static string TryKeyOf(ICodePane pane)
+        {
+            try
+            {
+                return KeyOf(pane);
+            }
+            catch (COMException)
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -148,6 +191,54 @@ namespace Rubberduck.UI.Tabs
         }
 
         public bool Activate(string key) => WithPane(key, pane => pane.Show());
+
+        public void NotifyChanged()
+        {
+            if (!_disposed)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        public bool Reopen(OpenCodeWindow window)
+        {
+            if (window == null || _disposed)
+            {
+                return false;
+            }
+
+            try
+            {
+                using (var projects = _vbe.VBProjects)
+                {
+                    foreach (var project in projects)
+                    {
+                        using (project)
+                        {
+                            if (project.ProjectId != window.Module.ProjectId && project.Name != window.ProjectName)
+                            {
+                                continue;
+                            }
+
+                            using (var components = project.VBComponents)
+                            using (var component = components[window.ModuleName])
+                            using (var module = component.CodeModule)
+                            using (var pane = module.CodePane)
+                            {
+                                pane.Show();
+                            }
+                            Refresh();
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is COMException || exception is ArgumentException || exception is IndexOutOfRangeException)
+            {
+                Logger.Debug(exception, "Reopening a closed code window failed (the module may have been removed).");
+            }
+            return false;
+        }
 
         public bool Close(string key) => WithPane(key, pane =>
         {
@@ -167,7 +258,7 @@ namespace Rubberduck.UI.Tabs
                     {
                         using (pane)
                         {
-                            if (KeyOf(pane) != key)
+                            if (TryKeyOf(pane) != key) // a just-closed pane can still be listed and throw: skip it
                             {
                                 continue;
                             }

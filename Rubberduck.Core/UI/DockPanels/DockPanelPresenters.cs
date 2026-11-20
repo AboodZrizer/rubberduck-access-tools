@@ -130,7 +130,6 @@ namespace Rubberduck.UI.DockPanels
         public NavigatorPanelCommandMenuItem(ShowNavigatorPanelCommand command) : base(command) { }
         public override string Key => "WindowMenu_NavigatorPanel";
         public override int DisplayOrder => (int)WindowMenuItemDisplayOrder.NavigatorPanel;
-        public override bool BeginGroup => true;
         public override bool EvaluateCanExecute(Parsing.VBA.RubberduckParserState state) => true;
     }
 
@@ -147,6 +146,39 @@ namespace Rubberduck.UI.DockPanels
         public ActivityPanelCommandMenuItem(ShowActivityPanelCommand command) : base(command) { }
         public override string Key => "WindowMenu_ActivityPanel";
         public override int DisplayOrder => (int)WindowMenuItemDisplayOrder.ActivityPanel;
+        public override bool EvaluateCanExecute(Parsing.VBA.RubberduckParserState state) => true;
+    }
+}
+
+namespace Rubberduck.UI.DockPanels
+{
+    /// <summary>Presenter of the module tab strip; shown at startup by <see cref="Rubberduck.AppMenu"/>.</summary>
+    public sealed class ModuleTabsPanelPresenter : DockPanelPresenterBase
+    {
+        public ModuleTabsPanelPresenter(IVBE vbe, IAddIn addin, Rubberduck.UI.Tabs.ModuleTabsPanel panel, IConfigurationService<WindowSettings> settings,
+            NavigatorPanelPresenter navigator, OpenModulesPanelPresenter openModules, ActivityPanelPresenter activity)
+            : base(vbe, addin, panel, settings)
+        {
+            panel.ShowNavigator = navigator.Show;
+            panel.ShowOpenModules = openModules.Show;
+            panel.ShowActivity = activity.Show;
+        }
+    }
+
+    [ComVisible(false)]
+    public sealed class ShowModuleTabsPanelCommand : CommandBase
+    {
+        private readonly ModuleTabsPanelPresenter _presenter;
+        public ShowModuleTabsPanelCommand(ModuleTabsPanelPresenter presenter) { _presenter = presenter; }
+        protected override void OnExecute(object parameter) => _presenter.Show();
+    }
+
+    public sealed class ModuleTabsPanelCommandMenuItem : CommandMenuItemBase
+    {
+        public ModuleTabsPanelCommandMenuItem(ShowModuleTabsPanelCommand command) : base(command) { }
+        public override string Key => "WindowMenu_ModuleTabsPanel";
+        public override int DisplayOrder => (int)WindowMenuItemDisplayOrder.ModuleTabsPanel;
+        public override bool BeginGroup => true;
         public override bool EvaluateCanExecute(Parsing.VBA.RubberduckParserState state) => true;
     }
 }

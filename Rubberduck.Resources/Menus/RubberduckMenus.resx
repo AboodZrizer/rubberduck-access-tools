@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -146,6 +146,9 @@
   </data>
   <data name="EditingToolbar_NoIndentAnnotation" xml:space="preserve">
     <value>Exclude module from Smart Indent: add '@NoIndent (Rubberduck)</value>
+  </data>
+  <data name="WindowMenu_ModuleTabsPanel" xml:space="preserve">
+    <value>&amp;Module Tabs</value>
   </data>
   <data name="WindowMenu_NavigatorPanel" xml:space="preserve">
     <value>&amp;Navigator Panel</value>

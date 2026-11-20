@@ -143,6 +143,45 @@ namespace RubberduckTests.Tabs
             Assert.AreEqual(0, tracker.Model.Tabs.Count);
         }
 
+        // Verified in Access x64: a just-closed pane can stay in VBE.CodePanes and throw DISP_E_BADCALLEE.
+        private static void AddDeadPane(FakeVbe vbe)
+        {
+            var dead = new Mock<ICodePane>();
+            var badCallee = new System.Runtime.InteropServices.COMException("Invalid callee.", unchecked((int)0x80020010));
+            dead.Setup(p => p.Window).Throws(badCallee);
+            dead.Setup(p => p.QualifiedModuleName).Throws(badCallee);
+            vbe.Panes.Insert(0, dead);
+        }
+
+        [Test]
+        public void AClosedPaneThatThrowsDoesNotBlockTheOtherTabs()
+        {
+            var vbe = new FakeVbe();
+            vbe.Open(100, "Module1");
+            vbe.Active = vbe.Open(200, "Module2");
+            AddDeadPane(vbe);
+            var tracker = new CodeWindowTracker(vbe.Vbe.Object);
+
+            tracker.Refresh();
+
+            CollectionAssert.AreEqual(new[] { "Module1", "Module2" }, tracker.Model.Tabs.Select(t => t.ModuleName));
+        }
+
+        [Test]
+        public void AClosedPaneThatThrowsDoesNotBlockClosingAnother()
+        {
+            var vbe = new FakeVbe();
+            vbe.Open(100, "Module1");
+            vbe.Open(200, "Module2");
+            var tracker = new CodeWindowTracker(vbe.Vbe.Object);
+            tracker.Refresh();
+            AddDeadPane(vbe);
+
+            Assert.IsTrue(tracker.Close(tracker.Model.Tabs.Single(t => t.ModuleName == "Module2").Key));
+
+            CollectionAssert.AreEqual(new[] { "Module1" }, tracker.Model.Tabs.Select(t => t.ModuleName));
+        }
+
         [Test]
         public void DisposedTrackerNoLongerPolls()
         {
