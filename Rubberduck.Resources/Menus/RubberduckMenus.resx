@@ -208,6 +208,9 @@
   <data name="RubberduckMenu_Refresh" xml:space="preserve">
     <value>Refresh</value>
   </data>
+  <data name="RubberduckMenu_CancelParsing" xml:space="preserve">
+    <value>Cancel Parsing</value>
+  </data>
   <data name="RubberduckMenu_CodeMetrics" xml:space="preserve">
     <value>Code Metrics</value>
   </data>

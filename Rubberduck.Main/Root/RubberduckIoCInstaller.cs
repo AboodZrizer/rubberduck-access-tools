@@ -528,6 +528,7 @@ namespace Rubberduck.Root
             return new[]
             {
                 typeof(RefreshCommandMenuItem),
+                typeof(CancelParsingCommandMenuItem),
                 typeof(AboutCommandMenuItem),
                 typeof(ExportDiagnosticReportCommandMenuItem),
                 typeof(SettingsCommandMenuItem),

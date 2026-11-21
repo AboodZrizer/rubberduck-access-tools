@@ -14,6 +14,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
     public enum RubberduckMenuItemDisplayOrder
     {
         Refresh,
+        CancelParsing,
         UnitTesting,
         Refactorings,
         Navigate,
