@@ -7,8 +7,10 @@ using Rubberduck.VBEditor.SafeComWrappers.Abstract;
 // ReSharper disable once CheckNamespace - Special dispensation due to conflicting file vs namespace priorities
 namespace Rubberduck.VBEditor.SafeComWrappers.VBA
 {
-    public class AccessApp : HostApplicationBase<Microsoft.Office.Interop.Access.Application>
+    public class AccessApp : HostApplicationBase<Microsoft.Office.Interop.Access.Application>, IHostApplicationObject
     {
+        public object ApplicationObject => Application;
+
         private const string FormNamePrefix = "Form_";
         private const string FormClassName = "Access.Form";
         private const string ReportNamePrefix = "Report_";

@@ -266,6 +266,11 @@ namespace Rubberduck.UnitTesting
                 
                 foreach (var moduleName in testsByModule.Keys)
                 {
+                    if (CancellationRequested)
+                    {
+                        break;
+                    }
+
                     var testInitialize = TestDiscovery.FindTestInitializeMethods(moduleName, _state).ToList();
                     var testCleanup = TestDiscovery.FindTestCleanupMethods(moduleName, _state).ToList();
                     

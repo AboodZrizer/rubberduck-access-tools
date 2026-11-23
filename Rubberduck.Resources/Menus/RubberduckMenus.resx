@@ -332,4 +332,19 @@
   <data name="RubberduckMenu_ParseActiveProject" xml:space="preserve">
     <value>Parse Active Project</value>
   </data>
+  <data name="EditingToolbar_Back" xml:space="preserve">
+    <value>Back</value>
+  </data>
+  <data name="EditingToolbar_CodeTools" xml:space="preserve">
+    <value>Rubberduck tools</value>
+  </data>
+  <data name="EditingToolbar_Forward" xml:space="preserve">
+    <value>Forward</value>
+  </data>
+  <data name="EditingToolbar_SearchSymbols" xml:space="preserve">
+    <value>Search symbols</value>
+  </data>
+  <data name="RubberduckMenu_CodeTools" xml:space="preserve">
+    <value>Tools Menu...</value>
+  </data>
 </root>

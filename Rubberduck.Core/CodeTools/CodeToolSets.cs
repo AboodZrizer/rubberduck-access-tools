@@ -1,0 +1,572 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO.Abstractions;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Forms;
+using NLog;
+using Rubberduck.CodeAnalysis.Settings;
+using Rubberduck.Parsing.Symbols;
+using Rubberduck.Parsing.VBA;
+using Rubberduck.Resources;
+using Rubberduck.UI.Command;
+using Rubberduck.VBEditor;
+using Rubberduck.VBEditor.SafeComWrappers;
+using Rubberduck.VBEditor.SafeComWrappers.Abstract;
+using Timer = System.Windows.Forms.Timer;
+
+namespace Rubberduck.CodeTools
+{
+    public sealed class CodeTool
+    {
+        public CodeTool(string group, string title, Action run)
+        {
+            Group = group;
+            Title = title;
+            Run = run;
+        }
+
+        public string Group { get; }
+        public string Title { get; }
+        public Action Run { get; }
+    }
+
+    /// <summary>A group of tools shown in the Rubberduck tools menu (Editing toolbar and Rubberduck menu).</summary>
+    public interface ICodeToolSet
+    {
+        IEnumerable<CodeTool> Tools();
+    }
+
+    /// <summary>Reads and changes the active module as lines; only the lines that differ are replaced.</summary>
+    public sealed class ActiveModuleEditor
+    {
+        private readonly IVBE _vbe;
+
+        public ActiveModuleEditor(IVBE vbe)
+        {
+            _vbe = vbe;
+        }
+
+        /// <summary>Runs an edit on (lines, caret line 0-based, module name); returns false without an active module.</summary>
+        public bool Edit(Func<IReadOnlyList<string>, int, string, IReadOnlyList<string>> edit)
+        {
+            using (var pane = _vbe.ActiveCodePane)
+            {
+                if (pane == null || pane.IsWrappingNullReference)
+                {
+                    return false;
+                }
+                var selection = pane.Selection;
+                var top = pane.TopLine;
+                using (var module = pane.CodeModule)
+                {
+                    var before = Read(module);
+                    var after = edit(before, selection.StartLine - 1, pane.QualifiedModuleName.ComponentName);
+                    Replace(module, before, after);
+                }
+                pane.Selection = selection;
+                pane.TopLine = top;
+                return true;
+            }
+        }
+
+        public static string[] Read(ICodeModule module)
+        {
+            var count = module.CountOfLines;
+            return count == 0 ? new string[0] : VbaCode.Split(module.GetLines(1, count));
+        }
+
+        public static void Replace(ICodeModule module, IReadOnlyList<string> before, IReadOnlyList<string> after)
+        {
+            int prefix = 0, suffix = 0;
+            while (prefix < before.Count && prefix < after.Count && before[prefix] == after[prefix]) prefix++;
+            while (suffix < before.Count - prefix && suffix < after.Count - prefix && before[before.Count - 1 - suffix] == after[after.Count - 1 - suffix]) suffix++;
+            var removed = before.Count - prefix - suffix;
+            var added = after.Skip(prefix).Take(after.Count - prefix - suffix).ToList();
+            if (removed > 0)
+            {
+                module.DeleteLines(prefix + 1, removed);
+            }
+            if (added.Count > 0)
+            {
+                module.InsertLines(prefix + 1, VbaCode.Join(added));
+            }
+        }
+    }
+
+    /// <summary>Goes to places in the code and remembers visited ones for Back and Forward.</summary>
+    public sealed class CodeNavigation : IDisposable
+    {
+        private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+        private readonly IVBE _vbe;
+        private readonly RubberduckParserState _state;
+        private readonly Timer _timer = new Timer { Interval = 800 };
+        private readonly NavigationHistory<(QualifiedModuleName Module, Selection Selection)> _history =
+            new NavigationHistory<(QualifiedModuleName Module, Selection Selection)>((a, b) => a.Module.Equals(b.Module) && Math.Abs(a.Selection.StartLine - b.Selection.StartLine) < 10);
+
+        public CodeNavigation(IVBE vbe, RubberduckParserState state)
+        {
+            _vbe = vbe;
+            _state = state;
+            _timer.Tick += (s, e) => Sample();
+            _timer.Start();
+        }
+
+        private void Sample()
+        {
+            try
+            {
+                using (var pane = _vbe.ActiveCodePane)
+                {
+                    if (pane != null && !pane.IsWrappingNullReference)
+                    {
+                        _history.Visit((pane.QualifiedModuleName, pane.Selection));
+                    }
+                }
+            }
+            catch (COMException)
+            {
+                // the pane was just closed, or the host is busy: next time
+            }
+        }
+
+        public void GoTo(QualifiedModuleName module, Selection selection)
+        {
+            Sample();
+            Show(module, selection);
+            Sample();
+        }
+
+        private bool Show(QualifiedModuleName module, Selection selection)
+        {
+            try
+            {
+                var component = _state.ProjectsProvider.Component(module);
+                if (component == null)
+                {
+                    return false;
+                }
+                using (var code = component.CodeModule)
+                using (var pane = code.CodePane)
+                {
+                    pane.Show();
+                    var line = Math.Max(1, Math.Min(selection.StartLine, code.CountOfLines));
+                    pane.Selection = new Selection(line, selection.StartColumn, line, selection.StartLine == selection.EndLine ? selection.EndColumn : selection.StartColumn);
+                    pane.TopLine = Math.Max(1, line - pane.CountOfVisibleLines / 3);
+                }
+                return true;
+            }
+            catch (COMException exception)
+            {
+                Logger.Debug(exception, "Navigation failed.");
+                return false;
+            }
+        }
+
+        public void Back()
+        {
+            Sample();
+            while (_history.CanGoBack)
+            {
+                var place = _history.Back();
+                if (Show(place.Module, place.Selection)) return;
+            }
+        }
+
+        public void Forward()
+        {
+            while (_history.CanGoForward)
+            {
+                var place = _history.Forward();
+                if (Show(place.Module, place.Selection)) return;
+            }
+        }
+
+        public void Dispose() => _timer.Dispose();
+    }
+
+    [ComVisible(false)]
+    public class NavigateBackCommand : CommandBase
+    {
+        private readonly CodeNavigation _navigation;
+        public NavigateBackCommand(CodeNavigation navigation) { _navigation = navigation; }
+        protected override void OnExecute(object parameter) => _navigation.Back();
+    }
+
+    [ComVisible(false)]
+    public class NavigateForwardCommand : CommandBase
+    {
+        private readonly CodeNavigation _navigation;
+        public NavigateForwardCommand(CodeNavigation navigation) { _navigation = navigation; }
+        protected override void OnExecute(object parameter) => _navigation.Forward();
+    }
+
+    [ComVisible(false)]
+    public class SearchSymbolsCommand : CommandBase
+    {
+        private readonly RubberduckParserState _state;
+        private readonly CodeNavigation _navigation;
+
+        public SearchSymbolsCommand(RubberduckParserState state, CodeNavigation navigation)
+        {
+            _state = state;
+            _navigation = navigation;
+        }
+
+        protected override void OnExecute(object parameter)
+        {
+            var declarations = _state.AllUserDeclarations
+                .Where(d => !d.DeclarationType.HasFlag(DeclarationType.Project) && !string.IsNullOrEmpty(d.IdentifierName) && d.DeclarationType != DeclarationType.LineLabel)
+                .ToList();
+            using (var form = new SymbolSearchForm(declarations))
+            {
+                if (form.ShowDialog() == DialogResult.OK && form.Selected is Declaration selected)
+                {
+                    _navigation.GoTo(selected.QualifiedName.QualifiedModuleName, selected.Selection);
+                }
+            }
+        }
+    }
+
+    /// <summary>Shows the tools menu at the mouse position.</summary>
+    [ComVisible(false)]
+    public class CodeToolsCommand : CommandBase
+    {
+        private readonly IEnumerable<ICodeToolSet> _sets;
+        private ContextMenuStrip _menu;
+
+        public CodeToolsCommand(IEnumerable<ICodeToolSet> sets)
+        {
+            _sets = sets;
+        }
+
+        protected override void OnExecute(object parameter)
+        {
+            _menu?.Dispose();
+            _menu = new ContextMenuStrip { AccessibleName = "Rubberduck tools" };
+            foreach (var group in _sets.SelectMany(set => set.Tools()).GroupBy(tool => tool.Group))
+            {
+                var parent = new ToolStripMenuItem(group.Key);
+                foreach (var tool in group)
+                {
+                    parent.DropDownItems.Add(tool.Title, null, (s, e) => Run(tool));
+                }
+                _menu.Items.Add(parent);
+            }
+            _menu.Show(Cursor.Position);
+        }
+
+        private void Run(CodeTool tool)
+        {
+            // After the menu closed: tools may show dialogs or change the code.
+            var timer = new Timer { Interval = 50 };
+            timer.Tick += (s, e) =>
+            {
+                timer.Dispose();
+                try
+                {
+                    tool.Run();
+                }
+                catch (Exception exception)
+                {
+                    Logger.Error(exception, $"The tool '{tool.Title}' failed.");
+                    MessageBox.Show((exception.InnerException ?? exception).Message, "Rubberduck - " + tool.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            };
+            timer.Start();
+        }
+    }
+
+    internal sealed class EditingToolSet : ICodeToolSet
+    {
+        private readonly IVBE _vbe;
+        private readonly IFileSystem _files;
+        private readonly ActiveModuleEditor _editor;
+
+        public EditingToolSet(IVBE vbe, IFileSystem files)
+        {
+            _vbe = vbe;
+            _files = files;
+            _editor = new ActiveModuleEditor(vbe);
+        }
+
+        private string Folder => _files.Path.Combine(ApplicationConstants.RUBBERDUCK_FOLDER_PATH, "CodeTools");
+
+        private string Template(string name, string content)
+        {
+            var path = _files.Path.Combine(Folder, name);
+            if (!_files.File.Exists(path))
+            {
+                _files.Directory.CreateDirectory(Folder);
+                _files.File.WriteAllText(path, content);
+            }
+            return _files.File.ReadAllText(path).TrimEnd('\r', '\n');
+        }
+
+        private string ErrorTemplate() => Template("ErrorHandler.txt", ErrorHandlers.DefaultTemplate);
+        private string HeaderTemplate() => Template("ProcedureHeader.txt", Headers.DefaultTemplate);
+
+        private void EachProcedure(bool wholeModule, Func<IReadOnlyList<string>, VbaProcedure, string, IReadOnlyList<string>> edit) =>
+            _editor.Edit((lines, caret, module) =>
+            {
+                var procedures = wholeModule ? VbaCode.Procedures(lines).Reverse().ToList() : new[] { VbaCode.ProcedureAt(lines, caret) }.Where(p => p != null).ToList();
+                return procedures.Aggregate(lines, (current, procedure) => edit(current, procedure, module));
+            });
+
+        public IEnumerable<CodeTool> Tools()
+        {
+            foreach (var module in new[] { false, true })
+            {
+                var where = module ? "All Procedures of Module" : "Procedure";
+                yield return new CodeTool("Error Handler", "Insert in " + where, () => EachProcedure(module, (l, p, m) => ErrorHandlers.Insert(l, p, m, ErrorTemplate())));
+                yield return new CodeTool("Error Handler", "Remove from " + where, () => EachProcedure(module, (l, p, m) => ErrorHandlers.Remove(l, p, m, ErrorTemplate())));
+                yield return new CodeTool("Line Numbers", "Add to " + where, () => EachProcedure(module, (l, p, m) => LineNumbering.Add(l, p)));
+                yield return new CodeTool("Line Numbers", "Remove from " + where, () => EachProcedure(module, (l, p, m) => LineNumbering.Remove(l, p)));
+                yield return new CodeTool("Headers", "Insert for " + where, () => EachProcedure(module, (l, p, m) => InsertHeader(l, p, m)));
+            }
+            yield return new CodeTool("Error Handler", "Edit Template...", () => { ErrorTemplate(); OpenFolder(Folder); });
+            yield return new CodeTool("Headers", "Edit Template...", () => { HeaderTemplate(); OpenFolder(Folder); });
+
+            foreach (var (title, path) in SnippetFiles())
+            {
+                yield return new CodeTool("Snippets", title, () => InsertSnippet(_files.File.ReadAllText(path)));
+            }
+            yield return new CodeTool("Snippets", "Save Selection as Snippet...", SaveSnippet);
+            yield return new CodeTool("Snippets", "Open Personal Folder", () => OpenFolder(PersonalSnippets()));
+            yield return new CodeTool("Snippets", "Set Team Folder...", SetTeamFolder);
+        }
+
+        private IReadOnlyList<string> InsertHeader(IReadOnlyList<string> lines, VbaProcedure procedure, string module)
+        {
+            // A comment directly above (also an annotation) means there already is a header.
+            if (procedure.First > 0 && lines[procedure.First - 1].TrimStart().StartsWith("'"))
+            {
+                return lines;
+            }
+            var header = VbaCode.Split(Headers.For(procedure, module, Environment.UserName, DateTime.Now, HeaderTemplate()));
+            return lines.Take(procedure.First).Concat(header).Concat(lines.Skip(procedure.First)).ToList();
+        }
+
+        private static void OpenFolder(string path) => System.Diagnostics.Process.Start("explorer.exe", "\"" + path + "\"");
+
+        private string PersonalSnippets()
+        {
+            var folder = _files.Path.Combine(ApplicationConstants.RUBBERDUCK_FOLDER_PATH, "Snippets");
+            if (!_files.Directory.Exists(folder))
+            {
+                _files.Directory.CreateDirectory(folder);
+                _files.File.WriteAllText(_files.Path.Combine(folder, "Recordset loop.snippet"),
+                    "Dim rs As DAO.Recordset\r\nSet rs = CurrentDb.OpenRecordset(\"${table:TableName}\", dbOpenSnapshot)\r\nDo Until rs.EOF\r\n    $CURSOR$\r\n    rs.MoveNext\r\nLoop\r\nrs.Close");
+            }
+            return folder;
+        }
+
+        private string TeamFile => _files.Path.Combine(Folder, "TeamSnippetsFolder.txt");
+        private string TeamSnippets() => _files.File.Exists(TeamFile) ? _files.File.ReadAllText(TeamFile).Trim() : string.Empty;
+
+        private IEnumerable<(string Title, string Path)> SnippetFiles()
+        {
+            var folders = new[] { (Prefix: string.Empty, Path: PersonalSnippets()), (Prefix: "Team: ", Path: TeamSnippets()) };
+            return folders.Where(folder => folder.Path.Length > 0 && _files.Directory.Exists(folder.Path))
+                .SelectMany(folder => _files.Directory.GetFiles(folder.Path, "*.snippet").OrderBy(file => file)
+                    .Select(file => (folder.Prefix + _files.Path.GetFileNameWithoutExtension(file), file)));
+        }
+
+        private void InsertSnippet(string snippet)
+        {
+            var parameters = Snippets.Parameters(snippet);
+            var values = new Dictionary<string, string> { ["user"] = Environment.UserName, ["date"] = DateTime.Now.ToString("yyyy-MM-dd") };
+            if (parameters.Count > 0)
+            {
+                var answers = PromptForm.Ask("Insert Snippet", parameters.Select(p => (p.Name, p.Default)).ToArray());
+                if (answers == null)
+                {
+                    return;
+                }
+                for (var i = 0; i < parameters.Count; i++)
+                {
+                    values[parameters[i].Name] = answers[i];
+                }
+            }
+            (int Line, int Column) cursor = (-1, 0);
+            _editor.Edit((lines, caret, module) =>
+            {
+                values["module"] = module;
+                values["procedure"] = VbaCode.ProcedureAt(lines, caret)?.Name ?? string.Empty;
+                var current = caret < lines.Count ? lines[caret] : string.Empty;
+                var indent = current.Substring(0, current.Length - current.TrimStart().Length);
+                var (text, line, column) = Snippets.Expand(snippet.TrimEnd('\r', '\n'), values, indent);
+                var blank = string.IsNullOrWhiteSpace(current) && caret < lines.Count;
+                cursor = line < 0 ? (-1, 0) : (caret + line + 1, column + 1);
+                return lines.Take(caret).Concat(text).Concat(lines.Skip(caret + (blank ? 1 : 0))).ToList();
+            });
+            if (cursor.Line > 0)
+            {
+                using (var pane = _vbe.ActiveCodePane)
+                {
+                    pane.Selection = new Selection(cursor.Line, cursor.Column, cursor.Line, cursor.Column);
+                }
+            }
+        }
+
+        private void SaveSnippet()
+        {
+            using (var pane = _vbe.ActiveCodePane)
+            {
+                if (pane == null || pane.IsWrappingNullReference)
+                {
+                    return;
+                }
+                string text;
+                using (var module = pane.CodeModule)
+                {
+                    var selection = pane.Selection;
+                    text = module.GetLines(selection.StartLine, selection.EndLine - selection.StartLine + 1);
+                }
+                var answer = PromptForm.Ask("Save Snippet", ("Name", string.Empty));
+                if (!string.IsNullOrWhiteSpace(answer?[0]))
+                {
+                    _files.File.WriteAllText(_files.Path.Combine(PersonalSnippets(), AccessObjectText.FileName(answer[0].Trim()) + ".snippet"), text);
+                }
+            }
+        }
+
+        private void SetTeamFolder()
+        {
+            var answer = PromptForm.Ask("Team Snippets", ("Folder", TeamSnippets()));
+            if (answer != null)
+            {
+                _files.Directory.CreateDirectory(Folder);
+                _files.File.WriteAllText(TeamFile, answer[0].Trim());
+            }
+        }
+    }
+
+    internal sealed class AnalysisToolSet : ICodeToolSet
+    {
+        private readonly IVBE _vbe;
+        private readonly RubberduckParserState _state;
+        private readonly CodeNavigation _navigation;
+
+        public AnalysisToolSet(IVBE vbe, RubberduckParserState state, CodeNavigation navigation)
+        {
+            _vbe = vbe;
+            _state = state;
+            _navigation = navigation;
+        }
+
+        public IEnumerable<CodeTool> Tools()
+        {
+            yield return new CodeTool("Analysis", "Call Hierarchy of Procedure", ShowCallHierarchy);
+            yield return new CodeTool("Analysis", "Module Dependencies and Cycles", ShowDependencies);
+            yield return new CodeTool("Analysis", "Project Documentation (Markdown)", ShowDocumentation);
+            yield return new CodeTool("Analysis", "Inspection Options...", EditInspectionOptions);
+        }
+
+        private Declaration CurrentProcedure()
+        {
+            using (var pane = _vbe.ActiveCodePane)
+            {
+                if (pane == null || pane.IsWrappingNullReference)
+                {
+                    return null;
+                }
+                var module = pane.QualifiedModuleName;
+                var line = pane.Selection.StartLine;
+                return _state.AllUserDeclarations.OfType<ModuleBodyElementDeclaration>()
+                    .FirstOrDefault(d => d.QualifiedName.QualifiedModuleName.Equals(module) && d.Context != null && d.Context.Start.Line <= line && line <= d.Context.Stop.Line);
+            }
+        }
+
+        private void ShowCallHierarchy()
+        {
+            var root = CurrentProcedure();
+            if (root == null)
+            {
+                MessageBox.Show("Put the caret in a parsed procedure first.", "Rubberduck");
+                return;
+            }
+            var form = new TreeForm("Call Hierarchy - " + root.IdentifierName);
+            form.AddRoot("Callers", () => Callers(root).Select(d => Node(d, Callers)));
+            form.AddRoot("Calls", () => Callees(root).Select(d => Node(d, Callees)));
+            form.Show();
+        }
+
+        private TreeForm.Item Node(Declaration declaration, Func<Declaration, IEnumerable<Declaration>> next) =>
+            new TreeForm.Item($"{declaration.ComponentName}.{declaration.IdentifierName}", () => next(declaration).Select(d => Node(d, next)),
+                () => _navigation.GoTo(declaration.QualifiedName.QualifiedModuleName, declaration.Selection));
+
+        private static IEnumerable<Declaration> Callers(Declaration procedure) =>
+            procedure.References.Select(reference => reference.ParentScoping).OfType<ModuleBodyElementDeclaration>()
+                .Where(caller => !caller.Equals(procedure)).Distinct().OrderBy(d => d.ComponentName).ThenBy(d => d.IdentifierName);
+
+        private IEnumerable<Declaration> Callees(Declaration procedure) =>
+            _state.DeclarationFinder.IdentifierReferences(procedure.QualifiedName.QualifiedModuleName)
+                .Where(reference => procedure.Equals(reference.ParentScoping) && reference.Declaration.IsUserDefined)
+                .Select(reference => reference.Declaration).OfType<ModuleBodyElementDeclaration>().Distinct()
+                .OrderBy(d => d.ComponentName).ThenBy(d => d.IdentifierName);
+
+        private Dictionary<QualifiedModuleName, IReadOnlyCollection<QualifiedModuleName>> Dependencies()
+        {
+            var modules = _state.AllUserDeclarations.OfType<ModuleDeclaration>().Select(d => d.QualifiedModuleName).Distinct().ToList();
+            return modules.ToDictionary(module => module, module => (IReadOnlyCollection<QualifiedModuleName>)_state.DeclarationFinder.IdentifierReferences(module)
+                .Where(reference => reference.Declaration.IsUserDefined && !(reference.Declaration is ProjectDeclaration))
+                .Select(reference => reference.Declaration.QualifiedName.QualifiedModuleName)
+                .Where(target => !target.Equals(module) && modules.Contains(target)).Distinct().ToList());
+        }
+
+        private void ShowDependencies()
+        {
+            var edges = Dependencies();
+            var cycles = Cycles.Find(edges);
+            var form = new TreeForm("Module Dependencies");
+            form.AddRoot($"Circular dependencies ({cycles.Count})", () => cycles.Select(cycle => new TreeForm.Item(string.Join(" <-> ", cycle.Select(m => m.ComponentName).OrderBy(n => n)), null, null)));
+            TreeForm.Item ModuleItem(QualifiedModuleName module, bool uses) => new TreeForm.Item(module.ComponentName,
+                () => (uses ? edges[module] : edges.Where(e => e.Value.Contains(module)).Select(e => e.Key)).OrderBy(m => m.ComponentName).Select(m => ModuleItem(m, uses)),
+                () => _navigation.GoTo(module, new Selection(1, 1)));
+            form.AddRoot("Uses", () => edges.Keys.OrderBy(m => m.ComponentName).Select(m => ModuleItem(m, true)));
+            form.AddRoot("Used by", () => edges.Keys.OrderBy(m => m.ComponentName).Select(m => ModuleItem(m, false)));
+            form.Show();
+        }
+
+        private void ShowDocumentation()
+        {
+            var text = new StringBuilder();
+            foreach (var module in _state.AllUserDeclarations.OfType<ModuleDeclaration>().OrderBy(d => d.ProjectName).ThenBy(d => d.IdentifierName))
+            {
+                text.Append($"## {module.IdentifierName} ({module.DeclarationType})\r\n\r\n{module.DescriptionString}\r\n\r\n");
+                var members = module.Members.OfType<ModuleBodyElementDeclaration>().Where(m => m.Accessibility != Accessibility.Private).OrderBy(m => m.IdentifierName).ToList();
+                if (members.Count > 0)
+                {
+                    text.Append("| Member | Kind | Returns | Description |\r\n|---|---|---|---|\r\n");
+                    foreach (var member in members)
+                    {
+                        var parameters = string.Join(", ", member.Parameters.Select(p => $"{p.IdentifierName} As {p.AsTypeName}"));
+                        text.Append($"| `{member.IdentifierName}({parameters})` | {member.DeclarationType} | {member.AsTypeName} | {member.DescriptionString} |\r\n");
+                    }
+                    text.Append("\r\n");
+                }
+            }
+            new TextForm("Project Documentation", text.ToString(), "md").Show();
+        }
+
+        private static void EditInspectionOptions()
+        {
+            var options = InspectionOptions.Load(new FileSystem(), InspectionOptions.DefaultPath);
+            using (var form = new Form { Text = "Rubberduck - Inspection Options", Size = new Size(460, 420), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false })
+            using (var grid = new PropertyGrid { Dock = DockStyle.Fill, SelectedObject = options })
+            using (var ok = new Button { Text = "OK", Dock = DockStyle.Bottom, DialogResult = DialogResult.OK })
+            {
+                form.Controls.Add(grid);
+                form.Controls.Add(ok);
+                if (form.ShowDialog() == DialogResult.OK)
+                {
+                    options.Save();
+                    InspectionOptions.Current = options;
+                }
+            }
+        }
+    }
+}

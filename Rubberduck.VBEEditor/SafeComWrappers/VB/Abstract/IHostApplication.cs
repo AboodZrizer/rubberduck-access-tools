@@ -3,6 +3,12 @@ using System.Collections.Generic;
 
 namespace Rubberduck.VBEditor.SafeComWrappers.Abstract
 {
+    /// <summary>Gives late-bound access to the host's object model.</summary>
+    public interface IHostApplicationObject
+    {
+        object ApplicationObject { get; }
+    }
+
     public interface IHostApplication : IDisposable
     {
         /// <summary>

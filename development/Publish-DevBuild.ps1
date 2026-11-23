@@ -28,7 +28,7 @@ foreach ($p in $deployBin, $mainBin) { if (-not (Test-Path $p)) { throw "Missing
 New-Item -ItemType Directory -Force $Target | Out-Null
 robocopy $deployBin $Target /E /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copy from $deployBin failed ($LASTEXITCODE)." }
-robocopy $mainBin $Target *.dll *.pdb *.config /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
+robocopy $mainBin $Target *.dll *.exe *.pdb *.config /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "Copy from $mainBin failed ($LASTEXITCODE). Is an Office process using $Target?" }
 
 & (Join-Path $PSScriptRoot 'Register-RubberduckDev.ps1') -BinDir $Target -Scope $Scope

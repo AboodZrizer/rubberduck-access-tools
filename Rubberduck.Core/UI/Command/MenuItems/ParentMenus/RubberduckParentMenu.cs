@@ -17,6 +17,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         CancelParsing,
         ParseCurrentModule,
         ParseActiveProject,
+        CodeTools,
         UnitTesting,
         Refactorings,
         Navigate,

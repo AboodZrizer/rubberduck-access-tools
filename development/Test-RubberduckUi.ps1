@@ -288,7 +288,7 @@ try {
     $controls = @(foreach ($c in $edit.Controls) { $c })
     $faces = @($controls | Select-Object -First 4 | ForEach-Object FaceId)
     Check 'Editing toolbar shows the VBE Indent/Outdent/Comment/Uncomment faces' (($faces -join ',') -eq '15,14,192,2552') ("faces=" + ($faces -join ',') + " tooltips=" + (($controls | Select-Object -First 4 | ForEach-Object TooltipText) -join ' | '))
-    Check 'Editing toolbar has 7 Rubberduck buttons and no copied VBE controls' ($controls.Count -eq 7 -and @($controls | Where-Object BuiltIn).Count -eq 0) ((($controls | Select-Object -Skip 4 | ForEach-Object TooltipText) -join ' | '))
+    Check 'Editing toolbar has 11 Rubberduck buttons and no copied VBE controls' ($controls.Count -eq 11 -and @($controls | Where-Object BuiltIn).Count -eq 0) ((($controls | Select-Object -Skip 4 | ForEach-Object TooltipText) -join ' | '))
     # --- open three code windows
     $components = @(foreach ($c in $vbe.ActiveVBProject.VBComponents) { $c }) | Sort-Object Name
     $std = @($components | Where-Object Type -eq 1)

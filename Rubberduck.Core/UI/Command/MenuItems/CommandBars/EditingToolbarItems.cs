@@ -15,7 +15,11 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
         VbeUncommentBlock,
         SmartIndentProcedure,
         SmartIndentModule,
-        NoIndentAnnotation
+        NoIndentAnnotation,
+        SearchSymbols,
+        Back,
+        Forward,
+        CodeTools
     }
 
     /// <summary>

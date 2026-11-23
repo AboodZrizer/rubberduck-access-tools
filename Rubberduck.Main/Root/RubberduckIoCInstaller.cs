@@ -531,6 +531,7 @@ namespace Rubberduck.Root
                 typeof(CancelParsingCommandMenuItem),
                 typeof(ParseCurrentModuleCommandMenuItem),
                 typeof(ParseActiveProjectCommandMenuItem),
+                typeof(CodeToolsCommandMenuItem),
                 typeof(AboutCommandMenuItem),
                 typeof(ExportDiagnosticReportCommandMenuItem),
                 typeof(SettingsCommandMenuItem),
@@ -712,6 +713,10 @@ namespace Rubberduck.Root
             // The module tab strip is hosted above the code area by the layout manager (not a VBE tool window).
             container.Register(Component.For<Rubberduck.UI.DockPanels.ModuleTabsPanelPresenter>().LifestyleSingleton());
 
+            container.Register(Component.For<Rubberduck.CodeTools.CodeNavigation>().LifestyleSingleton());
+            container.Register(Classes.FromAssemblyContaining<Rubberduck.CodeTools.ICodeToolSet>().IncludeNonPublicTypes()
+                .BasedOn<Rubberduck.CodeTools.ICodeToolSet>().WithService.Base().LifestyleSingleton());
+
             // Long operations (indent project, ...) block VBE input and show progress.
             container.Register(Component.For<Rubberduck.UI.Progress.IProgressRunner>().ImplementedBy<Rubberduck.UI.Progress.ProgressRunner>().LifestyleSingleton());
 
@@ -738,7 +743,11 @@ namespace Rubberduck.Root
                 typeof(VbeUncommentBlockToolbarItem),
                 typeof(SmartIndentProcedureToolbarItem),
                 typeof(SmartIndentModuleToolbarItem),
-                typeof(NoIndentAnnotationToolbarItem)
+                typeof(NoIndentAnnotationToolbarItem),
+                typeof(SearchSymbolsToolbarItem),
+                typeof(NavigateBackToolbarItem),
+                typeof(NavigateForwardToolbarItem),
+                typeof(CodeToolsToolbarItem)
             };
         }
 
