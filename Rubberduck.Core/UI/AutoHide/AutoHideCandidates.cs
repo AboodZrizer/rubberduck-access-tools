@@ -25,7 +25,7 @@ namespace Rubberduck.UI.AutoHide
                     var caption = control.Caption;
                     yield return new AutoHideCandidate("rd:" + control.ClassId, Shorten(caption), side, enabled,
                         vbe => FindWindow(vbe, window => window.Type == WindowKind.ToolWindow && window.Caption == caption),
-                        presenter.Show);
+                        presenter.Show, caption);
                 }
             }
         }
@@ -36,7 +36,7 @@ namespace Rubberduck.UI.AutoHide
         private static AutoHideCandidate Vbe(WindowKind kind, string title, EdgeSide side) =>
             new AutoHideCandidate("vbe:" + kind, title, side, false, vbe => FindWindow(vbe, window => window.Type == kind));
 
-        private static IWindow FindWindow(IVBE vbe, Func<IWindow, bool> match)
+        internal static IWindow FindWindow(IVBE vbe, Func<IWindow, bool> match)
         {
             try
             {

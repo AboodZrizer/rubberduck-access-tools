@@ -180,7 +180,7 @@ namespace Rubberduck.Parsing.VBA
             }
 
             Logger.Debug("Project '{0}' was added.", e.ProjectId);
-            OnParseRequested(sender);
+            OnParseRequested(new StructuralChangeParseRequest(sender));
         }
 
         private void Sinks_ProjectRemoved(object sender, ProjectEventArgs e)
@@ -193,7 +193,7 @@ namespace Rubberduck.Parsing.VBA
             Debug.Assert(e.ProjectId != null);
             DisposeProjectDeclarations(e.ProjectId);
 
-            OnParseRequested(sender);
+            OnParseRequested(new StructuralChangeParseRequest(sender));
         }
 
         private void DisposeProjectDeclarations(string projectId)
@@ -216,7 +216,7 @@ namespace Rubberduck.Parsing.VBA
 
             Logger.Debug("Project {0} was renamed.", e.ProjectId);
 
-            OnParseRequested(sender);
+            OnParseRequested(new StructuralChangeParseRequest(sender));
         }
 
         private void Sinks_ComponentAdded(object sender, ComponentEventArgs e)
@@ -227,7 +227,7 @@ namespace Rubberduck.Parsing.VBA
             }
 
             Logger.Debug("Component '{0}' was added.", e.QualifiedModuleName.ComponentName);
-            OnParseRequested(sender);
+            OnParseRequested(new StructuralChangeParseRequest(sender));
         }
 
         private void Sinks_ComponentRemoved(object sender, ComponentEventArgs e)
@@ -238,7 +238,7 @@ namespace Rubberduck.Parsing.VBA
             }
 
             Logger.Debug("Component '{0}' was removed.", e.QualifiedModuleName.ComponentName);
-            OnParseRequested(sender);
+            OnParseRequested(new StructuralChangeParseRequest(sender));
         }
 
         private void Sinks_ComponentRenamed(object sender, ComponentRenamedEventArgs e)
@@ -256,7 +256,7 @@ namespace Rubberduck.Parsing.VBA
                 RefreshProject(e.ProjectId);
                 Logger.Debug("Project '{0}' was removed.", e.QualifiedModuleName.ComponentName);
             }
-            OnParseRequested(sender);
+            OnParseRequested(new StructuralChangeParseRequest(sender));
         }
 
         private bool ComponentIsWorksheet(ComponentRenamedEventArgs e)

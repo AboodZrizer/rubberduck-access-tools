@@ -529,6 +529,8 @@ namespace Rubberduck.Root
             {
                 typeof(RefreshCommandMenuItem),
                 typeof(CancelParsingCommandMenuItem),
+                typeof(ParseCurrentModuleCommandMenuItem),
+                typeof(ParseActiveProjectCommandMenuItem),
                 typeof(AboutCommandMenuItem),
                 typeof(ExportDiagnosticReportCommandMenuItem),
                 typeof(SettingsCommandMenuItem),
@@ -745,6 +747,7 @@ namespace Rubberduck.Root
             var types = new List<Type>
             {
                 typeof(ReparseCommandMenuItem),
+                typeof(CancelParsingToolbarItem),
                 typeof(ShowParserErrorsCommandMenuItem),
                 typeof(ContextSelectionLabelMenuItem),
                 typeof(ContextDescriptionLabelMenuItem),

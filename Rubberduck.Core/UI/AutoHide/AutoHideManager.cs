@@ -56,8 +56,9 @@ namespace Rubberduck.UI.AutoHide
     /// <summary>One window the manager can auto-hide: a VBE window (by type) or a Rubberduck panel (by its presenter).</summary>
     public sealed class AutoHideCandidate
     {
-        public AutoHideCandidate(string id, string title, EdgeSide defaultSide, bool enabledByDefault, Func<IVBE, IWindow> find, Action show = null)
+        public AutoHideCandidate(string id, string title, EdgeSide defaultSide, bool enabledByDefault, Func<IVBE, IWindow> find, Action show = null, string caption = null)
         {
+            Caption = caption;
             Id = id;
             Title = title;
             DefaultSide = defaultSide;
@@ -71,6 +72,9 @@ namespace Rubberduck.UI.AutoHide
         public EdgeSide DefaultSide { get; }
         public bool EnabledByDefault { get; }
         public Func<IVBE, IWindow> Find { get; }
+
+        /// <summary>Caption of a window found by caption; null when it is found by window type.</summary>
+        public string Caption { get; }
 
         /// <summary>Optional way to show the window (Rubberduck panels use their presenter, which docks them on first use).</summary>
         public Action Show { get; }
@@ -88,10 +92,14 @@ namespace Rubberduck.UI.AutoHide
     {
         private const int TickMs = 150;
         private const int MaxFailures = 5;
+        private const int DiscoverEveryTicks = 14;
+        private const int PinEveryTicks = 3;
+        public const string DiscoveredPrefix = "tw:";
+        private int _ticks;
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
         private readonly IVBE _vbe;
-        private readonly IReadOnlyList<AutoHideCandidate> _candidates;
+        private readonly List<AutoHideCandidate> _candidates;
         private readonly string _settingsPath;
         private readonly IFileSystem _fileSystem;
         private readonly Dictionary<string, State> _states = new Dictionary<string, State>();
@@ -144,6 +152,11 @@ namespace Rubberduck.UI.AutoHide
             foreach (var candidate in _candidates)
             {
                 _settings.GetOrAdd(candidate.Id, candidate.DefaultSide);
+            }
+            // Panels of other add-ins chosen in an earlier session: their windows may be created later.
+            foreach (var entry in _settings.Windows.Where(entry => entry.Id.StartsWith(DiscoveredPrefix, StringComparison.Ordinal)).ToList())
+            {
+                AddDiscovered(entry.Id.Substring(DiscoveredPrefix.Length), entry.Side);
             }
             using (var mainWindow = _vbe.MainWindow)
             {
@@ -395,7 +408,11 @@ namespace Rubberduck.UI.AutoHide
 
                 var focus = GetFocus();
                 var busy = InMenuOrMoveSize() || Control.MouseButtons != MouseButtons.None || !IsWindowEnabled(_main);
-                foreach (var candidate in _candidates)
+                if (_ticks++ % DiscoverEveryTicks == 0)
+                {
+                    Discover();
+                }
+                foreach (var candidate in _candidates.ToList())
                 {
                     var entry = _settings.Get(candidate.Id);
                     var state = _states[candidate.Id];
@@ -403,43 +420,23 @@ namespace Rubberduck.UI.AutoHide
                     {
                         continue;
                     }
-                    if (!EnsureWindow(candidate, state))
+                    try
                     {
-                        continue;
+                        TickCandidate(candidate, state, ref focus, busy);
                     }
-                    if (!state.Engaged)
+                    catch (COMException exception)
                     {
-                        Engage(candidate.Id, state);
-                        continue;
-                    }
-
-                    var visible = state.Window.IsVisible;
-                    if (visible && !state.Shown)
-                    {
-                        // Shown through the VBE or a Rubberduck command rather than the edge bar: fly it out.
-                        Layout();
-                        FlyOut(candidate.Id, state);
-                        focus = GetFocus();
-                    }
-                    else if (!visible)
-                    {
+                        // The window is gone (its add-in was unloaded): look for it again later.
+                        Logger.Debug(exception, "An auto-hidden window is no longer available.");
+                        state.Window?.Dispose();
+                        state.Window = null;
+                        state.Engaged = false;
                         state.Shown = false;
                     }
-
-                    if (state.Shown)
-                    {
-                        var pane = FindPane(state.Window);
-                        var collapse = AutoHideLayout.ShouldCollapse(
-                            focusKnown: pane != IntPtr.Zero && focus != IntPtr.Zero,
-                            focusInVbe: focus != IntPtr.Zero && GetAncestor(focus, GA_ROOTOWNER) == _main,
-                            focusInWindow: pane != IntPtr.Zero && (focus == pane || IsChild(pane, focus)),
-                            focusMovedSinceShown: focus != _lastFocus,
-                            modalOrMenu: busy);
-                        if (collapse)
-                        {
-                            Collapse(candidate.Id, state);
-                        }
-                    }
+                }
+                if (_ticks % PinEveryTicks == 0)
+                {
+                    UpdatePins(busy);
                 }
                 if (!busy)
                 {
@@ -465,6 +462,47 @@ namespace Rubberduck.UI.AutoHide
             finally
             {
                 _ticking = false;
+            }
+        }
+
+        private void TickCandidate(AutoHideCandidate candidate, State state, ref IntPtr focus, bool busy)
+        {
+            if (!EnsureWindow(candidate, state))
+            {
+                return;
+            }
+            if (!state.Engaged)
+            {
+                Engage(candidate.Id, state);
+                return;
+            }
+
+            var visible = state.Window.IsVisible;
+            if (visible && !state.Shown)
+            {
+                // Shown through the VBE or a Rubberduck command rather than the edge bar: fly it out.
+                Layout();
+                FlyOut(candidate.Id, state);
+                focus = GetFocus();
+            }
+            else if (!visible)
+            {
+                state.Shown = false;
+            }
+
+            if (state.Shown)
+            {
+                var pane = FindPane(state.Window);
+                var collapse = AutoHideLayout.ShouldCollapse(
+                    focusKnown: pane != IntPtr.Zero && focus != IntPtr.Zero,
+                    focusInVbe: focus != IntPtr.Zero && GetAncestor(focus, GA_ROOTOWNER) == _main,
+                    focusInWindow: pane != IntPtr.Zero && (focus == pane || IsChild(pane, focus)),
+                    focusMovedSinceShown: focus != _lastFocus,
+                    modalOrMenu: busy);
+                if (collapse)
+                {
+                    Collapse(candidate.Id, state);
+                }
             }
         }
 
@@ -633,6 +671,162 @@ namespace Rubberduck.UI.AutoHide
             return bar;
         }
 
+        private readonly Dictionary<string, PinButton> _pins = new Dictionary<string, PinButton>();
+
+        private AutoHideCandidate AddDiscovered(string caption, EdgeSide side)
+        {
+            var candidate = new AutoHideCandidate(DiscoveredPrefix + caption, caption, side, false,
+                vbe => AutoHideCandidates.FindWindow(vbe, window => window.Type == WindowKind.ToolWindow && window.Caption == caption), null, caption);
+            _candidates.Add(candidate);
+            _states[candidate.Id] = new State();
+            return candidate;
+        }
+
+        /// <summary>Adds every visible tool window of any add-in (MZ-Tools included) that is not managed yet.</summary>
+        private void Discover()
+        {
+            using (var windows = _vbe.Windows)
+            {
+                foreach (var window in windows)
+                {
+                    using (window)
+                    {
+                        if (window.Type != WindowKind.ToolWindow || !window.IsVisible)
+                        {
+                            continue;
+                        }
+                        var caption = window.Caption;
+                        if (!string.IsNullOrWhiteSpace(caption) && _candidates.All(candidate => candidate.Caption != caption))
+                        {
+                            AddDiscovered(caption, EdgeSide.Right);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>Puts a pin on the caption of every visible panel: docked panels auto-hide, flown-out ones dock again.</summary>
+        private void UpdatePins(bool busy)
+        {
+            var wanted = new Dictionary<string, (AutoHideCandidate Candidate, bool Pinned)>();
+            foreach (var candidate in _candidates)
+            {
+                var state = _states[candidate.Id];
+                try
+                {
+                    if (EnsureWindow(candidate, state) && state.Window.IsVisible)
+                    {
+                        wanted[state.Window.Caption] = (candidate, !state.Engaged);
+                    }
+                }
+                catch (COMException)
+                {
+                    state.Window?.Dispose();
+                    state.Window = null;
+                }
+            }
+
+            var found = new HashSet<string>();
+            var panes = busy ? new Dictionary<string, IntPtr>() : FindPanes(wanted.Keys);
+            foreach (var pane in panes)
+            {
+                var (candidate, pinned) = wanted[pane.Key];
+                found.Add(candidate.Id);
+                var palette = GetParent(pane.Value) == IntPtr.Zero || GetAncestor(pane.Value, GA_ROOT) == pane.Value;
+                if (!GetWindowRect(pane.Value, out var r))
+                {
+                    continue;
+                }
+                var scale = DpiScale();
+                int size = (int)(16 * scale), border = palette ? (int)(8 * scale) : 0;
+                var location = new Point(r.Right - border - (int)(46 * scale), r.Top + (int)((palette ? 8 : 3) * scale));
+                if (r.Right - r.Left < 4 * size || r.Bottom - r.Top < size)
+                {
+                    found.Remove(candidate.Id); // squeezed to nothing
+                    continue;
+                }
+                if (_pins.TryGetValue(candidate.Id, out var pin) && pin.OwnerWindow != (palette ? pane.Value : _main))
+                {
+                    pin.Dispose();
+                    _pins.Remove(candidate.Id);
+                    pin = null;
+                }
+                if (pin == null)
+                {
+                    pin = new PinButton(candidate.Title, palette ? pane.Value : _main);
+                    _pins[candidate.Id] = pin;
+                    var id = candidate.Id;
+                    pin.Click += (s, e) => pin.BeginInvoke(new Action(() => TogglePin(id)));
+                }
+                if (pin.Pinned != pinned || pin.AccessibleName == null)
+                {
+                    pin.Pinned = pinned;
+                }
+                var bounds = new Rectangle(location, new Size(size, size));
+                if (!pin.Visible || pin.Bounds != bounds)
+                {
+                    pin.Bounds = bounds;
+                    SetWindowPos(pin.Handle, HWND_TOP, bounds.X, bounds.Y, bounds.Width, bounds.Height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    pin.Visible = true;
+                }
+            }
+            if (!busy)
+            {
+                foreach (var id in _pins.Keys.Where(id => !found.Contains(id)).ToList())
+                {
+                    _pins[id].Dispose();
+                    _pins.Remove(id);
+                }
+            }
+        }
+
+        private void TogglePin(string id)
+        {
+            var info = Windows.FirstOrDefault(window => window.Id == id);
+            if (info == null)
+            {
+                return;
+            }
+            if (!info.Enabled && TryGetScreenRect(CodeArea(), out var code) && _pins.TryGetValue(id, out var pin))
+            {
+                // Auto-hide to the edge the panel is docked at.
+                _settings.GetOrAdd(id, info.Side).Side =
+                    pin.Top >= code.Bottom - 8 ? EdgeSide.Bottom : pin.Right <= code.Left ? EdgeSide.Left : EdgeSide.Right;
+            }
+            SetEnabled(id, !info.Enabled);
+        }
+
+        /// <summary>The windows with these captions: floating palettes of this thread, and docked panes of the VBE main window.</summary>
+        private Dictionary<string, IntPtr> FindPanes(ICollection<string> captions)
+        {
+            var result = new Dictionary<string, IntPtr>();
+            if (captions.Count == 0)
+            {
+                return result;
+            }
+            EnumWindowsProc match = (hwnd, lParam) =>
+            {
+                if (IsWindowVisible(hwnd))
+                {
+                    var text = new StringBuilder(256);
+                    GetWindowText(hwnd, text, text.Capacity);
+                    var caption = text.ToString();
+                    if (caption.Length > 0 && captions.Contains(caption) && !result.ContainsKey(caption))
+                    {
+                        result[caption] = hwnd;
+                    }
+                }
+                return true;
+            };
+            EnumThreadWindows(GetCurrentThreadId(), match, IntPtr.Zero);
+            EnumChildWindows(_main, match, IntPtr.Zero);
+            GC.KeepAlive(match);
+            return result;
+        }
+
+        private const uint GA_ROOT = 2;
+        [DllImport("user32.dll")] private static extern IntPtr GetParent(IntPtr hwnd);
+
         private void ShowTabMenu(string id, Point screen)
         {
             var info = Windows.FirstOrDefault(window => window.Id == id);
@@ -643,7 +837,7 @@ namespace Rubberduck.UI.AutoHide
             _menu?.Dispose();
             _menu = new ContextMenuStrip();
             _menu.Items.Add(info.Shown ? $"Hide {info.Title}" : $"Show {info.Title}", null, (s, e) => Toggle(id));
-            _menu.Items.Add($"Dock {info.Title} (turn off auto-hide)", null, (s, e) => SetEnabled(id, false));
+            _menu.Items.Add($"Dock {info.Title} (pin)", null, (s, e) => SetEnabled(id, false));
             _menu.Items.Add(new ToolStripSeparator());
             foreach (EdgeSide side in Enum.GetValues(typeof(EdgeSide)))
             {
@@ -655,6 +849,11 @@ namespace Rubberduck.UI.AutoHide
 
         private void HideBars()
         {
+            foreach (var pin in _pins.Values)
+            {
+                pin.Dispose();
+            }
+            _pins.Clear();
             if (_topHost != null && _topHost.IsHandleCreated)
             {
                 ShowWindow(_topHost.Handle, SW_HIDE);
@@ -808,6 +1007,11 @@ namespace Rubberduck.UI.AutoHide
                     _topHost.Dispose();
                     _topHost = null;
                 }
+                foreach (var pin in _pins.Values)
+                {
+                    pin.Dispose();
+                }
+                _pins.Clear();
                 foreach (var bar in _bars.Values)
                 {
                     bar.Dispose();

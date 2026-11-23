@@ -290,6 +290,7 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
     public enum RubberduckCommandBarItemDisplayOrder
     {
         RequestReparse,
+        CancelParsing,
         ShowErrors,
         ContextStatus,
         ContextDescription,

@@ -326,4 +326,10 @@
   <data name="WindowMenu" xml:space="preserve">
     <value>&amp;Windows</value>
   </data>
+  <data name="RubberduckMenu_ParseCurrentModule" xml:space="preserve">
+    <value>Parse Current Module</value>
+  </data>
+  <data name="RubberduckMenu_ParseActiveProject" xml:space="preserve">
+    <value>Parse Active Project</value>
+  </data>
 </root>

@@ -108,6 +108,14 @@ namespace Rubberduck.Parsing.VBA
 
         private void ParseCancellationRequested(object requestor, EventArgs e)
         {
+            lock (_batchSyncObject)
+            {
+                _runScheduled = false;
+                _scheduledRequestor = null;
+                _followUpRequested = false;
+                _followUpRequestor = null;
+                _cancelledByUser = true;
+            }
             lock (CancellationSyncObject)
             {
                 Cancel();
@@ -209,7 +217,70 @@ namespace Rubberduck.Parsing.VBA
         /// </remarks>
         public virtual void BeginParse(object sender)
         {
-            Task.Run(() => ParseAll(sender));
+            lock (_batchSyncObject)
+            {
+                if (_runScheduled)
+                {
+                    // Already waiting for the quiet period: this request becomes part of the same run.
+                    _scheduledRequestor = ParseRequestBatch.Merge(_scheduledRequestor, sender);
+                    return;
+                }
+                if (_runsInProgress > 0 && !(sender is StructuralChangeParseRequest))
+                {
+                    // Let the run finish instead of throwing its work away, then run once more for everything requested since.
+                    _followUpRequestor = _followUpRequested ? ParseRequestBatch.Merge(_followUpRequestor, sender) : sender;
+                    _followUpRequested = true;
+                    return;
+                }
+                _runScheduled = true;
+                _scheduledRequestor = sender;
+            }
+
+            Task.Delay(BatchQuietPeriodMs).ContinueWith(_ => RunScheduledParse(), TaskScheduler.Default);
+        }
+
+        /// <summary>Time during which further requests join a parse that is about to start.</summary>
+        public const int BatchQuietPeriodMs = 150;
+
+        private readonly object _batchSyncObject = new object();
+        private bool _runScheduled;
+        private object _scheduledRequestor;
+        private int _runsInProgress;
+        private bool _followUpRequested;
+        private object _followUpRequestor;
+        private volatile bool _cancelledByUser;
+
+        private void RunScheduledParse()
+        {
+            object requestor;
+            lock (_batchSyncObject)
+            {
+                if (!_runScheduled)
+                {
+                    return; // cancelled by the user while waiting
+                }
+                requestor = _scheduledRequestor;
+                _runScheduled = false;
+                _scheduledRequestor = null;
+                _runsInProgress++;
+                _cancelledByUser = false;
+            }
+
+            ParseAll(requestor);
+
+            object followUp;
+            lock (_batchSyncObject)
+            {
+                _runsInProgress--;
+                if (_runsInProgress > 0 || !_followUpRequested)
+                {
+                    return;
+                }
+                _followUpRequested = false;
+                followUp = _followUpRequestor;
+                _followUpRequestor = null;
+            }
+            BeginParse(followUp);
         }
 
         private void Cancel(bool createNewTokenSource = true)
@@ -448,6 +519,7 @@ namespace Rubberduck.Parsing.VBA
         /// </summary>
         private void ParseAll(object requestor)
         {
+            var completed = false;
             CancellationToken token;
             Stopwatch watch = null;
             var lockTaken = false;
@@ -460,6 +532,10 @@ namespace Rubberduck.Parsing.VBA
                 lock (CancellationSyncObject)
                 {
                     Cancel();
+                    if (CurrentCancellationTokenSource == null)
+                    {
+                        return; // shutting down
+                    }
                     token = CurrentCancellationTokenSource.Token;
                 }
                 Monitor.Enter(ParsingRunSyncObject, ref lockTaken);
@@ -468,11 +544,17 @@ namespace Rubberduck.Parsing.VBA
                 Logger.Debug("Parsing run started on thread {0}.", Thread.CurrentThread.ManagedThreadId);
                 
                 ParseAllInternal(requestor, token);
+                completed = true;
             }
             catch (OperationCanceledException)
             {
                 //This is the point to which the cancellation should break.
-                Logger.Debug("Parsing run was cancelled on thread {0}.", Thread.CurrentThread.ManagedThreadId);
+                Logger.Info("Parsing run was cancelled on thread {0}.", Thread.CurrentThread.ManagedThreadId);
+                if (_cancelledByUser)
+                {
+                    // Modules keep their unfinished state, so the next run picks them up; the overall state must not look busy.
+                    _parserStateManager.SetStatusAndFireStateChanged(requestor, ParserState.Pending, CancellationToken.None);
+                }
             }
             catch (Exception exception)
             {
@@ -491,7 +573,7 @@ namespace Rubberduck.Parsing.VBA
                     ParsingSuspendLock.ExitReadLock();
                 }
             }
-            if (watch != null)
+            if (watch != null && completed)
             {
                 // Memory figures are cheap to read (no collection is forced) and make parse-related growth visible in logs.
                 Logger.Info("Parsing run on thread {0} completed in {1}ms. Modules parsed: {2}; managed heap: {3} MB; GC gen0/1/2: {4}/{5}/{6}.",
@@ -523,7 +605,9 @@ namespace Rubberduck.Parsing.VBA
             var projectIds = projects.Select(tpl => tpl.ProjectId).ToList().AsReadOnly();
             token.ThrowIfCancellationRequested();
 
-            var toParse = modules.Where(module => State.IsNewOrModified(module)).ToHashSet();
+            // Checking a module for changes reads its whole text: a scoped request only checks the modules in its scope.
+            var scope = requestor as ScopedParseRequest;
+            var toParse = modules.Where(module => (scope == null || scope.Includes(module)) && State.IsNewOrModified(module)).ToHashSet();
             token.ThrowIfCancellationRequested();
 
             toParse.UnionWith(modules.Where(module => _parserStateManager.GetModuleState(module) != ParserState.Ready));

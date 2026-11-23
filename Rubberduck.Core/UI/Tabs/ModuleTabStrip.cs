@@ -32,6 +32,9 @@ namespace Rubberduck.UI.Tabs
         private Rectangle _menuButton;
         private Rectangle _helpButton;
         private const int HelpToolTip = -3;
+
+        /// <summary>Every tab has this width (at 96 DPI); longer names end with an ellipsis and have a tooltip, and the strip scrolls.</summary>
+        public const int TabWidth = 150;
         private float _scale = 1f;
         private readonly ToolTip _toolTip = new ToolTip();
         private int _toolTipIndex = -2;
@@ -129,11 +132,9 @@ namespace Rubberduck.UI.Tabs
             _menuButton = new Rectangle(Math.Max(0, Width - button), 0, button, StripHeight);
             _helpButton = new Rectangle(Math.Max(0, _menuButton.Left - button), 0, button, StripHeight);
             var right = _helpButton.Left;
-            var natural = _titles.Select(text =>
-                TabStripLayout.NaturalWidth(TextRenderer.MeasureText(text, BoldFont, new Size(int.MaxValue, Height), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width,
-                    S(46), S(70), S(260))).ToList();
+            var natural = Enumerable.Repeat(S(TabWidth), _titles.Length).ToList();
 
-            _slots = TabStripLayout.Place(natural, right, S(70), _offset, out var total, out var effective);
+            _slots = TabStripLayout.Place(natural, right, S(TabWidth), _offset, out var total, out var effective);
             _overflow = total > right;
             var available = right;
             if (_overflow)
@@ -142,7 +143,7 @@ namespace Rubberduck.UI.Tabs
                 _rightButton = new Rectangle(_listButton.Left - button, 0, button, StripHeight);
                 _leftButton = new Rectangle(_rightButton.Left - button, 0, button, StripHeight);
                 available = Math.Max(1, _leftButton.Left);
-                _slots = TabStripLayout.Place(natural, available, S(70), _offset, out total, out effective);
+                _slots = TabStripLayout.Place(natural, available, S(TabWidth), _offset, out total, out effective);
             }
             _total = total;
             _offset = effective;
