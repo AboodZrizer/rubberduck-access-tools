@@ -1,6 +1,5 @@
 using Rubberduck.CodeTools;
 using Rubberduck.Parsing.VBA;
-using Rubberduck.UI.Command.MenuItems.ParentMenus;
 
 namespace Rubberduck.UI.Command.MenuItems.CommandBars
 {
@@ -43,13 +42,5 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
         public override string Key => "EditingToolbar_CodeTools";
         public override int BuiltInFaceId => 548;
         public override int DisplayOrder => (int)EditingToolbarItemDisplayOrder.CodeTools;
-    }
-
-    public sealed class CodeToolsCommandMenuItem : CommandMenuItemBase
-    {
-        public CodeToolsCommandMenuItem(CodeToolsCommand command) : base(command) { }
-        public override string Key => "RubberduckMenu_CodeTools";
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.CodeTools;
-        public override bool EvaluateCanExecute(RubberduckParserState state) => true;
     }
 }

@@ -95,7 +95,7 @@ See `BUILD_REPORT.md` for build, unit and real-Access UI results, and `docs/scre
 
 ## Tools menu, search and navigation
 
-Editing toolbar: Search symbols, Back, Forward, Rubberduck tools (also Rubberduck > Tools Menu). The menu is built from every
+Editing toolbar: Search symbols, Back, Forward, Rubberduck tools (also the Rubberduck > Code Tools submenu, `CodeToolsParentMenu`). The menu is built from every
 `ICodeToolSet` (`Rubberduck.Core/CodeTools`): editing, analysis, Access, database, unit testing, worker. Pure text logic is in
 `VbaCode.cs` / `AccessText.cs` (tests: category `CodeTools`); Access objects are reached late-bound through `IHostApplicationObject`.
 Navigation goes through the VBE, so it works before the first parse. Real-Access test of export, import, schema and control

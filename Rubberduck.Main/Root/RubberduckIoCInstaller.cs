@@ -531,7 +531,7 @@ namespace Rubberduck.Root
                 typeof(CancelParsingCommandMenuItem),
                 typeof(ParseCurrentModuleCommandMenuItem),
                 typeof(ParseActiveProjectCommandMenuItem),
-                typeof(CodeToolsCommandMenuItem),
+                typeof(CodeToolsParentMenu),
                 typeof(AboutCommandMenuItem),
                 typeof(ExportDiagnosticReportCommandMenuItem),
                 typeof(SettingsCommandMenuItem),
@@ -782,6 +782,7 @@ namespace Rubberduck.Root
             RegisterParentMenu<NavigateParentMenu>(container, NavigateMenuItems());
             RegisterParentMenu<SmartIndenterParentMenu>(container, SmartIndenterMenuItems());
             RegisterParentMenu<AnnotateParentMenu>(container, AnnotateMenuItems());
+            container.Register(Component.For<IMenuItem, CodeToolsParentMenu>().ImplementedBy<CodeToolsParentMenu>().LifestyleTransient());
             RegisterParentMenu<ToolsParentMenu>(container, ToolsMenuItems());
             RegisterParentMenu<WindowParentMenu>(container, WindowMenuItems());
         }

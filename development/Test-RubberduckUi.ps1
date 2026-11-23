@@ -249,6 +249,10 @@ function Find-Control($controls, [string]$pattern) {
     }
     return $null
 }
+function Find-Popup($controls, [string]$caption) {
+    foreach ($c in $controls) { if ($c.Type -eq 10) { if (($c.Caption -replace '&', '') -eq $caption) { return $c }; if (($c.Caption -replace '&', '') -eq 'Rubberduck') { $f = Find-Popup $c.Controls $caption; if ($f) { return $f } } } }
+    return $null
+}
 function Shot($hwnd, [string]$name) { $p = Join-Path $OutDir "$name.png"; [UiNative]::Capture([IntPtr]$hwnd, $p); Write-Output "  screenshot: $p" }
 
 $app = New-Object -ComObject Access.Application
@@ -328,6 +332,22 @@ try {
     [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{RIGHT}'); Start-Sleep -Milliseconds 500
     ScreenShot $hwnd '21-tools-menu'
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500
+    $codeTools = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Code Tools'
+    $groups = @(foreach ($c in $codeTools.Controls) { $c })
+    Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq 8 -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
+    $lines = $vbe.ActiveCodePane.CodeModule.CountOfLines
+    $tool = Find-Control (Find-Popup $codeTools.Controls 'Line Numbers').Controls 'Add to Procedure'
+    $before = $vbe.ActiveCodePane.CodeModule.Lines(1, $lines)
+    $tool.Execute(); Start-Sleep -Seconds 2
+    Check 'A tool runs from the submenu' ($vbe.ActiveCodePane.CodeModule.Lines(1, $lines) -ne $before)
+    (Find-Control (Find-Popup $codeTools.Controls 'Line Numbers').Controls 'Remove from Procedure').Execute(); Start-Sleep -Seconds 2
+    Check 'Removing line numbers restores the code' ($vbe.ActiveCodePane.CodeModule.Lines(1, $lines) -eq $before)
+    [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
+    $menu = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Rubberduck'
+    Click-Control $menu; Start-Sleep -Milliseconds 500
+    Click-Control $codeTools; Click-Control $groups[3]; Start-Sleep -Milliseconds 500
+    ScreenShot $hwnd '22-code-tools-submenu'
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}{ESC}{ESC}'); Start-Sleep -Milliseconds 500
     Check 'VBE usable after the tools menu' ([Busy]::IsEnabled([IntPtr]$hwnd))
     $opened[2].CodeModule.CodePane.Show()
     Check 'Active tab follows the active window' (Wait-Until { (ActiveTab $vbe) -eq $opened[2].Name } 5) ("active=" + (ActiveTab $vbe))

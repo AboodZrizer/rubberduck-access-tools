@@ -278,16 +278,21 @@ namespace Rubberduck.CodeTools
                 var parent = new ToolStripMenuItem(group.Key);
                 foreach (var tool in group)
                 {
-                    parent.DropDownItems.Add(tool.Title, null, (s, e) => Run(tool));
+                    parent.DropDownItems.Add(tool.Title, null, (s, e) => CodeToolRunner.Run(tool));
                 }
                 _menu.Items.Add(parent);
             }
             // After the toolbar or menu handled the click; otherwise the menu closes with it.
             var position = Cursor.Position;
-            Later(() => _menu.Show(position));
+            CodeToolRunner.Later(() => _menu.Show(position));
         }
+    }
 
-        private static void Later(Action action)
+    internal static class CodeToolRunner
+    {
+        private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+
+        public static void Later(Action action)
         {
             var timer = new Timer { Interval = 100 };
             timer.Tick += (s, e) =>
@@ -298,7 +303,7 @@ namespace Rubberduck.CodeTools
             timer.Start();
         }
 
-        private void Run(CodeTool tool)
+        public static void Run(CodeTool tool, Action done = null)
         {
             // After the menu closed: tools may show dialogs or change the code.
             Later(() =>
@@ -306,6 +311,7 @@ namespace Rubberduck.CodeTools
                 try
                 {
                     tool.Run();
+                    done?.Invoke();
                 }
                 catch (Exception exception)
                 {
