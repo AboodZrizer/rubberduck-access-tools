@@ -139,6 +139,52 @@ namespace Rubberduck.CodeTools
         }
     }
 
+    /// <summary>Asks for the fields of a generated search and how each is compared; the choices fit the field's type.</summary>
+    internal static class SearchFieldsForm
+    {
+        private static readonly Dictionary<SearchMatch, string> Names = new Dictionary<SearchMatch, string>
+        {
+            [SearchMatch.Contains] = "Contains", [SearchMatch.StartsWith] = "Starts with", [SearchMatch.Equal] = "Equals", [SearchMatch.Range] = "From - to"
+        };
+
+        /// <summary>The chosen fields, empty for no search, or null when cancelled.</summary>
+        public static List<(DbField Field, SearchMatch Match)> Ask(DbTable table)
+        {
+            using (var form = new Form { Text = "Rubberduck - Search Fields of " + table.Name, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, Size = new Size(560, 460), Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
+            {
+                var grid = new DataGridView { Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false, AllowUserToResizeRows = false, EditMode = DataGridViewEditMode.EditOnEnter, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = SystemColors.Window, AccessibleName = "Search fields" };
+                grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Search", FillWeight = 35 });
+                grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Field", ReadOnly = true });
+                grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", ReadOnly = true, FillWeight = 60 });
+                grid.Columns.Add(new DataGridViewComboBoxColumn { HeaderText = "Compare", FillWeight = 70 });
+                foreach (var field in table.Fields)
+                {
+                    var matches = SchemaCode.Matches(field);
+                    if (matches.Count == 0) continue;
+                    var row = grid.Rows[grid.Rows.Add(false, field.Name, field.VbaType == "Variant" ? "Number" : field.VbaType)];
+                    row.Tag = field;
+                    var cell = (DataGridViewComboBoxCell)row.Cells[3];
+                    foreach (var match in matches) cell.Items.Add(Names[match]);
+                    cell.Value = Names[matches[0]];
+                }
+                grid.CurrentCellDirtyStateChanged += (s, e) => { if (grid.IsCurrentCellDirty) grid.CommitEdit(DataGridViewDataErrorContexts.Commit); };
+                var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
+                buttons.Controls.Add(cancel);
+                buttons.Controls.Add(ok);
+                form.Controls.Add(grid);
+                form.Controls.Add(buttons);
+                form.Controls.Add(new Label { Text = "Tick the fields to search by. None: no search procedure.", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 6) });
+                form.AcceptButton = ok;
+                form.CancelButton = cancel;
+                if (form.ShowDialog() != DialogResult.OK) return null;
+                return grid.Rows.Cast<DataGridViewRow>().Where(row => true.Equals(row.Cells[0].Value))
+                    .Select(row => ((DbField)row.Tag, Names.First(name => name.Value.Equals(row.Cells[3].Value)).Key)).ToList();
+            }
+        }
+    }
+
     /// <summary>A tree whose branches are filled when they are opened; double-click runs the item's action.</summary>
     internal sealed class TreeForm : Form
     {

@@ -136,12 +136,25 @@ namespace RubberduckTests.CodeTools
         public void GeneratedCodeHasMembersAndParameters()
         {
             var table = Schema().Tables[0];
-            StringAssert.Contains("Property Get Unit_Price() As Currency", SchemaCode.Class(table));
+            StringAssert.Contains("Property Get Unit_Price() As Variant", SchemaCode.Class(table));
             StringAssert.DoesNotContain("rs.Fields(\"ID\").Value = mID", SchemaCode.Class(table));
             var crud = SchemaCode.Crud(table);
             StringAssert.Contains("PARAMETERS pKey Long; DELETE FROM [Order Details] WHERE [ID] = pKey", crud);
             StringAssert.Contains("dbFailOnError", crud);
-            foreach (var code in new[] { SchemaCode.Class(table), crud, TestDatabaseModule.Code })
+            var all = new DbTable { Name = "T" };
+            foreach (var type in new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 20, 101 })
+            {
+                all.Fields.Add(new DbField { Name = type == 8 ? "Date" : type == 10 ? "اسم" : "F" + type, Type = type, PrimaryKey = type == 4 });
+            }
+            all.Fields.Add(new DbField { Name = "Total", Type = 5, Calculated = true });
+            var fields = all.Fields.SelectMany(f => SchemaCode.Matches(f).Take(1).Select(m => (f, m))).ToList();
+            var search = SchemaCode.Search(all, fields);
+            StringAssert.Contains("[Date] < p_toDate_", search);
+            StringAssert.Contains("Property Let Date_(ByVal newValue As Variant)", SchemaCode.Class(all));
+            StringAssert.DoesNotContain("Let Total", SchemaCode.Class(all));
+            StringAssert.DoesNotContain("F101", SchemaCode.Class(all));
+            Assert.IsFalse(fields.Any(f => new[] { 9, 11, 15, 101 }.Contains(f.f.Type)));
+            foreach (var code in new[] { SchemaCode.Class(table), crud, SchemaCode.Class(all), SchemaCode.Crud(all), search, TestDatabaseModule.Code })
             {
                 using (var state = RubberduckTests.Mocks.MockParser.CreateAndParse(RubberduckTests.Mocks.MockVbeBuilder.BuildFromSingleStandardModule(code, out _).Object))
                 {

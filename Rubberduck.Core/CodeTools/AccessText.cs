@@ -15,6 +15,9 @@ namespace Rubberduck.CodeTools
         public bool Required { get; set; }
         public bool AutoNumber { get; set; }
         public bool PrimaryKey { get; set; }
+        public bool Calculated { get; set; }
+        public bool AllowZeroLength { get; set; }
+        public bool IsText => Type == 10 || Type == 12 || Type == 18;
 
         public string VbaType
         {
@@ -105,94 +108,6 @@ namespace Rubberduck.CodeTools
         /// <summary>The string literals of a line; doubled quotes are one quote.</summary>
         public static IEnumerable<string> Literals(string line) =>
             Regex.Matches(VbaCode.StripComment(line), "\"((?:[^\"]|\"\")*)\"").Cast<Match>().Select(match => match.Groups[1].Value.Replace("\"\"", "\""));
-    }
-
-    /// <summary>Makes VBA code from a table definition.</summary>
-    public static class SchemaCode
-    {
-        public static string Identifier(string name)
-        {
-            var id = Regex.Replace(name, @"\W+", "_").Trim('_');
-            return id.Length == 0 || char.IsDigit(id[0]) ? "F_" + id : id;
-        }
-
-        public static string Class(DbTable table)
-        {
-            var code = new StringBuilder("Option Compare Database\r\nOption Explicit\r\n\r\n");
-            foreach (var field in table.Fields)
-            {
-                code.Append($"Private m{Identifier(field.Name)} As {field.VbaType}\r\n");
-            }
-            foreach (var field in table.Fields)
-            {
-                var id = Identifier(field.Name);
-                code.Append($"\r\nPublic Property Get {id}() As {field.VbaType}\r\n    {id} = m{id}\r\nEnd Property\r\n");
-                code.Append($"\r\nPublic Property Let {id}(ByVal newValue As {field.VbaType})\r\n    m{id} = newValue\r\nEnd Property\r\n");
-            }
-            code.Append("\r\nPublic Sub LoadFrom(ByVal rs As DAO.Recordset)\r\n");
-            foreach (var field in table.Fields)
-            {
-                var read = $"rs.Fields(\"{field.Name}\").Value";
-                code.Append($"    m{Identifier(field.Name)} = {(field.VbaType == "Variant" ? read : $"Nz({read}, {Empty(field)})")}\r\n");
-            }
-            code.Append("End Sub\r\n\r\nPublic Sub SaveTo(ByVal rs As DAO.Recordset)\r\n");
-            foreach (var field in table.Fields.Where(field => !field.AutoNumber))
-            {
-                code.Append($"    rs.Fields(\"{field.Name}\").Value = m{Identifier(field.Name)}\r\n");
-            }
-            return code.Append("End Sub\r\n").ToString();
-        }
-
-        private static string Empty(DbField field) => field.VbaType == "String" ? "\"\"" : field.VbaType == "Boolean" ? "False" : "0";
-
-        /// <summary>Find, insert, update and delete procedures that use query parameters; null without a single-field key.</summary>
-        public static string Crud(DbTable table)
-        {
-            var key = table.Key;
-            if (key == null)
-            {
-                return null;
-            }
-            var id = Identifier(table.Name);
-            var keyId = Identifier(key.Name);
-            var type = SqlType(key);
-            var where = $"PARAMETERS pKey {type}; ";
-            string Open(string sql) => $"    Dim qdf As DAO.QueryDef\r\n    Set qdf = db.CreateQueryDef(\"\", \"{sql}\")\r\n    qdf.Parameters(\"pKey\").Value = {Camel(keyId)}\r\n";
-            return "Option Compare Database\r\nOption Explicit\r\n\r\n"
-                + $"Public Function Find{id}(ByVal db As DAO.Database, ByVal {Camel(keyId)} As {key.VbaType}) As cls{id}\r\n"
-                + Open($"{where}SELECT * FROM [{table.Name}] WHERE [{key.Name}] = pKey")
-                + "    Dim rs As DAO.Recordset\r\n    Set rs = qdf.OpenRecordset(dbOpenSnapshot)\r\n"
-                + $"    If Not rs.EOF Then\r\n        Set Find{id} = New cls{id}\r\n        Find{id}.LoadFrom rs\r\n    End If\r\n    rs.Close\r\nEnd Function\r\n\r\n"
-                + $"Public Sub Insert{id}(ByVal db As DAO.Database, ByVal item As cls{id})\r\n"
-                + $"    Dim rs As DAO.Recordset\r\n    Set rs = db.OpenRecordset(\"{table.Name}\", dbOpenDynaset, dbAppendOnly Or dbSeeChanges)\r\n    rs.AddNew\r\n    item.SaveTo rs\r\n    rs.Update\r\n"
-                + (key.AutoNumber ? $"    rs.Bookmark = rs.LastModified\r\n    item.{keyId} = rs.Fields(\"{key.Name}\").Value\r\n" : string.Empty)
-                + "    rs.Close\r\nEnd Sub\r\n\r\n"
-                + $"Public Sub Update{id}(ByVal db As DAO.Database, ByVal item As cls{id})\r\n    Dim {Camel(keyId)} As {key.VbaType}\r\n    {Camel(keyId)} = item.{keyId}\r\n"
-                + Open($"{where}SELECT * FROM [{table.Name}] WHERE [{key.Name}] = pKey")
-                + $"    Dim rs As DAO.Recordset\r\n    Set rs = qdf.OpenRecordset(dbOpenDynaset, dbSeeChanges)\r\n    If rs.EOF Then Err.Raise vbObjectError + 513, \"Update{id}\", \"The record does not exist.\"\r\n    rs.Edit\r\n    item.SaveTo rs\r\n    rs.Update\r\n    rs.Close\r\nEnd Sub\r\n\r\n"
-                + $"Public Sub Delete{id}(ByVal db As DAO.Database, ByVal {Camel(keyId)} As {key.VbaType})\r\n"
-                + Open($"{where}DELETE FROM [{table.Name}] WHERE [{key.Name}] = pKey")
-                + "    qdf.Execute dbFailOnError\r\nEnd Sub\r\n";
-        }
-
-        private static string Camel(string id) => char.ToLowerInvariant(id[0]) + id.Substring(1) + "Key";
-
-        private static string SqlType(DbField field) =>
-            field.VbaType == "String" ? "Text(255)" : field.VbaType == "Date" ? "DateTime" : field.VbaType == "Currency" ? "Currency" : field.VbaType == "Double" || field.VbaType == "Single" ? "Double" : "Long";
-
-        public static string Enum(string name, IEnumerable<(int Value, string Text)> rows)
-        {
-            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var code = new StringBuilder($"Public Enum {Identifier(name)}\r\n");
-            foreach (var (value, text) in rows)
-            {
-                var id = Identifier(name) + "_" + Identifier(text);
-                var unique = id;
-                for (var i = 2; !used.Add(unique); i++) unique = id + i;
-                code.Append($"    {unique} = {value}\r\n");
-            }
-            return code.Append("End Enum\r\n").ToString();
-        }
     }
 
     /// <summary>Text form of Access objects (SaveAsText).</summary>

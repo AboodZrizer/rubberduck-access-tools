@@ -120,6 +120,19 @@ namespace Rubberduck.CodeTools
             }
         }
 
+        // Linked tables do not have every property.
+        private static string Optional(Func<string> read)
+        {
+            try
+            {
+                return read() ?? string.Empty;
+            }
+            catch (Exception e) when (e is COMException || e is System.Reflection.TargetInvocationException || e is MissingMemberException)
+            {
+                return string.Empty;
+            }
+        }
+
         public DbSchema Schema()
         {
             var schema = new DbSchema();
@@ -143,7 +156,8 @@ namespace Rubberduck.CodeTools
                             table.Fields.Add(new DbField
                             {
                                 Name = com.Text(field, "Name"), Type = Convert.ToInt32(com.Get(field, "Type")), Size = Convert.ToInt32(com.Get(field, "Size")),
-                                Required = Convert.ToBoolean(com.Get(field, "Required")), AutoNumber = (Convert.ToInt32(com.Get(field, "Attributes")) & 16) != 0
+                                Required = Convert.ToBoolean(com.Get(field, "Required")), AutoNumber = (Convert.ToInt32(com.Get(field, "Attributes")) & 16) != 0,
+                                Calculated = Optional(() => com.Text(field, "Expression")).Length > 0, AllowZeroLength = Optional(() => com.Text(field, "AllowZeroLength")) == bool.TrueString
                             });
                         }
                         foreach (var index in com.Items(com.Get(tableDef, "Indexes")).Where(index => Convert.ToBoolean(com.Get(index, "Primary"))))
@@ -429,6 +443,7 @@ namespace Rubberduck.CodeTools
             yield return new CodeTool("SQL", "Selected VBA to SQL...", () => ShowConverter(true));
             yield return new CodeTool("SQL", "Check SQL Names in Module", CheckSql);
             yield return new CodeTool("Database", "Generate Class and CRUD for Table...", GenerateTable);
+            yield return new CodeTool("Database", "Generate Search for Table...", GenerateSearch);
             yield return new CodeTool("Database", "Generate Enum from Lookup Table...", GenerateEnum);
         }
 
@@ -715,10 +730,37 @@ namespace Rubberduck.CodeTools
             {
                 return;
             }
-            AddModule("cls" + SchemaCode.Identifier(table.Name), ComponentType.ClassModule, SchemaCode.Class(table));
-            var crud = SchemaCode.Crud(table);
-            if (crud == null) Report("Generate", "The class was added. CRUD procedures need a primary key with one field.");
-            else AddModule("mod" + SchemaCode.Identifier(table.Name), ComponentType.StandardModule, crud);
+            var fields = SearchFieldsForm.Ask(table);
+            if (fields == null)
+            {
+                return;
+            }
+            var id = SchemaCode.Identifier(table.Name);
+            var modules = new List<(string Name, ComponentType Type, string Code)>
+            {
+                ("cls" + id, ComponentType.ClassModule, SchemaCode.Class(table)),
+                ("mod" + id, ComponentType.StandardModule, SchemaCode.Crud(table))
+            };
+            if (fields.Count > 0) modules.Add(("mod" + id + "Search", ComponentType.StandardModule, SchemaCode.Search(table, fields)));
+            modules.ForEach(module => RequireFree(module.Name));
+            modules.ForEach(module => AddModule(module.Name, module.Type, module.Code));
+            if (table.Key == null)
+            {
+                Report("Generate", "Find, update and delete were left out: they need a primary key with one field.");
+            }
+        }
+
+        private void GenerateSearch()
+        {
+            var table = AskTable("Generate Search");
+            var fields = table == null ? null : SearchFieldsForm.Ask(table);
+            if (fields == null || fields.Count == 0)
+            {
+                return;
+            }
+            var id = SchemaCode.Identifier(table.Name);
+            AddModule("mod" + id + "Search", ComponentType.StandardModule, SchemaCode.Search(table, fields));
+            if (!Exists("cls" + id)) AddModule("cls" + id, ComponentType.ClassModule, SchemaCode.Class(table));
         }
 
         private void GenerateEnum()
@@ -730,21 +772,37 @@ namespace Rubberduck.CodeTools
             }
         }
 
-        private void AddModule(string name, ComponentType type, string code)
+        private bool Exists(string name)
         {
             using (var project = _vbe.ActiveVBProject)
             using (var components = project.VBComponents)
             {
+                var found = false;
                 foreach (var existing in components)
                 {
                     using (existing)
                     {
-                        if (string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase))
-                        {
-                            throw new InvalidOperationException($"There already is a module '{name}'.");
-                        }
+                        found |= string.Equals(existing.Name, name, StringComparison.OrdinalIgnoreCase);
                     }
                 }
+                return found;
+            }
+        }
+
+        private void RequireFree(string name)
+        {
+            if (Exists(name))
+            {
+                throw new InvalidOperationException($"There already is a module '{name}'. Delete or rename it first.");
+            }
+        }
+
+        private void AddModule(string name, ComponentType type, string code)
+        {
+            RequireFree(name);
+            using (var project = _vbe.ActiveVBProject)
+            using (var components = project.VBComponents)
+            {
                 using (var component = components.Add(type))
                 {
                     component.Name = name;

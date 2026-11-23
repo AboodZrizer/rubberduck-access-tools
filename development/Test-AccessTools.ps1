@@ -24,6 +24,17 @@ public static class RdProgress {
     }
   }
 }
+public static class RdSearch {
+  // By reflection: the compiler of Windows PowerShell has no System.ValueTuple.
+  public static string Code(System.Type gen, object table, string spec) {
+    var search = gen.GetMethod("Search");
+    var pair = search.GetParameters()[1].ParameterType.GetGenericArguments()[0];
+    var list = (System.Collections.IList)System.Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(pair));
+    var fields = (System.Collections.IEnumerable)table.GetType().GetProperty("Fields").GetValue(table, null);
+    foreach (var s in spec.Split(';')) { var n = s.Split('=');
+      foreach (var f in fields) if ((string)f.GetType().GetProperty("Name").GetValue(f, null) == n[0])
+        list.Add(System.Activator.CreateInstance(pair, f, System.Enum.Parse(pair.GetGenericArguments()[1], n[1]))); }
+    return (string)search.Invoke(null, new object[] { table, list }); } }
 public static class RdApp {
   public static object Call(object target, string name, object[] a) {
     var m = target.GetType().GetMethod(name); var p = m.GetParameters(); var b = new object[p.Length];
@@ -88,6 +99,93 @@ try {
         Check "Round trip $($f.Name)" ((Test-Path $other) -and (Get-FileHash $f.FullName).Hash -eq (Get-FileHash $other).Hash)
     }
     Check 'Imported class module is a class' ($app.VBE.ActiveVBProject.VBComponents.Item('clsArabic').Type -eq 2)
+
+    # Generated class, CRUD and search
+    $app.CurrentProject.Connection.Execute('CREATE TABLE Parent (PID INTEGER PRIMARY KEY)') | Out-Null
+    $db.Execute('INSERT INTO Parent (PID) VALUES (7)', 128)
+    $app.CurrentProject.Connection.Execute('CREATE TABLE Customers (CustomerID COUNTER PRIMARY KEY, [Full Name] TEXT(50) NOT NULL, Phone TEXT(20), Notes LONGTEXT, [Date] DATETIME, Qty SMALLINT, Price CURRENCY, Rate DOUBLE, Amount DECIMAL(18,4), ParentID INTEGER REFERENCES Parent (PID), Active YESNO, City TEXT(20) DEFAULT "Amman", Uid GUID)') | Out-Null
+    $db = $app.CurrentDb(); $db.TableDefs.Refresh(); $td = $db.TableDefs.Item('Customers')
+    $td.Fields.Item('Phone').AllowZeroLength = $false
+    $field = $td.CreateField('Total', 5); $field.Expression = '[Qty]*[Price]'; $td.Fields.Append($field)
+    $td.Fields.Append($td.CreateField('Files', 101)); $td.Fields.Append($td.CreateField('Big', 16)); $app.RefreshDatabaseWindow()
+    $table = (Call 'Schema' @()).Tables | Where-Object Name -eq 'Customers'
+    $f = @{}; $table.Fields | ForEach-Object { $f[$_.Name] = $_ }
+    Check 'Schema: calculated and zero length' ($f.Total.Calculated -and -not $f.Qty.Calculated -and -not $f.Phone.AllowZeroLength)
+    $gen = $core.GetType('Rubberduck.CodeTools.SchemaCode')
+    function AddCode($name, $kind, $code) { $c = $app.VBE.ActiveVBProject.VBComponents.Add($kind); $c.Name = $name; $m = $c.CodeModule; if ($m.CountOfLines) { $m.DeleteLines(1, $m.CountOfLines) }; $m.InsertLines(1, $code); $app.DoCmd.Save(5, $name) }
+    AddCode 'clsCustomers' 2 ($gen::Class($table)); AddCode 'modCustomers' 1 ($gen::Crud($table))
+    AddCode 'modCustomersSearch' 1 ([RdSearch]::Code($gen, $table.PSObject.BaseObject, 'Full Name=Contains;Phone=StartsWith;City=Equal;Notes=Contains;Date=Range;Qty=Range;Price=Equal;Rate=Range;Amount=Equal;ParentID=Equal;Active=Equal;Big=Equal'))
+    AddCode 'modSearchDay' 1 (([RdSearch]::Code($gen, $table.PSObject.BaseObject, 'Date=Equal')) -replace 'SearchCustomers', 'SearchDay')
+    AddCode 'modRun' 1 @'
+Option Compare Database
+Option Explicit
+Private out As String
+Private Sub T(ByVal n As String, ByVal ok As Boolean)
+    If Not ok Then out = out & n & "; "
+End Sub
+Public Function RunCrud() As String
+    Dim c As clsCustomers, d As clsCustomers, db As DAO.Database
+    Dim s As String
+    On Error GoTo Failed
+    out = ""
+    Set db = CurrentDb
+    s = "insert"
+    Set c = New clsCustomers
+    c.Full_Name = "Ali 50% [x]*": c.ParentID = Null: c.Phone = "": c.Amount = "": c.Date_ = Null
+    InsertCustomers db, c
+    T "key", c.CustomerID = 1
+    T "null kept", IsNull(c.ParentID) And IsNull(c.Phone) And IsNull(c.Amount) And IsNull(c.Date_) And IsNull(c.Qty)
+    T "default", c.City = "Amman"
+    s = "insert2"
+    Set d = New clsCustomers
+    d.Full_Name = "Sara": d.ParentID = 7: d.Phone = "0791": d.Amount = 12.5: d.Date_ = #3/10/2026 3:30:00 PM#: d.Qty = 3: d.Price = 2: d.Rate = 1.5: d.Active = True: d.Notes = "long note": d.Big = 5
+    InsertCustomers db, d
+    T "calc", d.Total = 6
+    s = "update"
+    Set c = FindCustomers(db, 1)
+    c.Full_Name = "Ali 50% [y]*"
+    UpdateCustomers db, c
+    Set c = FindCustomers(db, 1)
+    T "update keeps null", c.Full_Name = "Ali 50% [y]*" And IsNull(c.ParentID) And IsNull(c.Date_) And IsNull(c.Phone)
+    d.ParentID = Null: UpdateCustomers db, d
+    T "clear", IsNull(FindCustomers(db, 2).ParentID)
+    d.ParentID = 7: UpdateCustomers db, d
+    s = "list"
+    T "list", ListCustomers(db).Count = 2
+    T "order", ListCustomers(db, "[CustomerID] DESC")(1).CustomerID = 2
+    s = "search"
+    T "no criteria", SearchCustomers(db).Count = 2
+    T "empty ignored", SearchCustomers(db, "", Null).Count = 2
+    T "contains wild", SearchCustomers(db, "[y]*").Count = 1 And SearchCustomers(db, "*").Count = 1 And SearchCustomers(db, "?").Count = 0
+    T "starts", SearchCustomers(db, byPhone:="079").Count = 1 And SearchCustomers(db, byPhone:="91").Count = 0
+    T "quote", SearchCustomers(db, "O'Neil ""x""").Count = 0
+    T "equal", SearchCustomers(db, byCity:="Amman").Count = 2
+    T "memo", SearchCustomers(db, byNotes:="note").Count = 1
+    T "dates", SearchCustomers(db, fromDate_:=#3/10/2026#, toDate_:=#3/10/2026#).Count = 1 And SearchCustomers(db, toDate_:=#3/9/2026#).Count = 0
+    T "qty", SearchCustomers(db, fromQty:=3, toQty:="5").Count = 1 And SearchCustomers(db, fromQty:=4).Count = 0
+    T "price", SearchCustomers(db, byPrice:=2).Count = 1
+    T "rate", SearchCustomers(db, fromRate:=1.4, toRate:=1.5).Count = 1
+    s = "decimal": T "decimal", SearchCustomers(db, byAmount:=12.5).Count = 1
+    s = "fk": T "fk", SearchCustomers(db, byParentID:=7).Count = 1
+    s = "bool": T "bool", SearchCustomers(db, byActive:=True).Count = 1 And SearchCustomers(db, byActive:=False).Count = 1
+    s = "big": T "big", SearchCustomers(db, byBig:=5).Count = 1
+    T "combined", SearchCustomers(db, "sara", byCity:="Amman", fromQty:=1, orderBy:="[Full Name]").Count = 1
+    T "day", SearchDay(db, #3/10/2026#).Count = 1 And SearchDay(db, #3/11/2026#).Count = 0
+    s = "delete": DeleteCustomers db, 2
+    T "deleted", FindCustomers(db, 2) Is Nothing
+    On Error Resume Next
+    DeleteCustomers db, 2: T "delete missing", Err.Number = vbObjectError + 513: Err.Clear
+    UpdateCustomers db, d: T "update missing", Err.Number = vbObjectError + 513
+    RunCrud = "done:" & out
+    Exit Function
+Failed:
+    RunCrud = "error at " & s & ": " & Err.Description & " " & out
+End Function
+'@
+    $app.RunCommand(126)
+    Check 'Generated code compiles' $app.IsCompiled
+    $run = $app.Run('RunCrud')
+    Check 'Generated CRUD and search work' ($run -eq 'done:') $run
     $done = $true
 }
 finally {
