@@ -224,6 +224,26 @@ namespace Rubberduck.CodeTools
             return VbaCode.Join(result);
         }
 
+        /// <summary>Names of the controls in the text of a form or report (without its sections).</summary>
+        public static IReadOnlyList<string> ControlNames(string text)
+        {
+            var blocks = new Stack<string>();
+            var names = new List<string>();
+            foreach (var line in VbaCode.Split(text))
+            {
+                if (line.StartsWith("CodeBehindForm")) break;
+                var begin = Regex.Match(line, @"^\s*(?:\w+\s*=\s*)?Begin\b\s*(\w*)\s*$");
+                if (begin.Success) blocks.Push(begin.Groups[1].Value);
+                else if (Regex.IsMatch(line, @"^\s*End\s*$") && blocks.Count > 0) blocks.Pop();
+                else if (blocks.Count > 0 && blocks.Peek().Length > 0 && !Regex.IsMatch(blocks.Peek(), "^(?:Form|Report|Section|FormHeader|FormFooter|PageHeader|PageFooter|BreakHeader|BreakFooter)$"))
+                {
+                    var name = Regex.Match(line, "^\\s*Name\\s*=\"(.*)\"\\s*$");
+                    if (name.Success) names.Add(name.Groups[1].Value.Replace("\"\"", "\""));
+                }
+            }
+            return names.OrderBy(name => name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
         public static string FileName(string objectName) =>
             Regex.Replace(objectName, "[<>:\"/\\\\|?*%]", match => "%" + ((int)match.Value[0]).ToString("X2"));
 

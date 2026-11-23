@@ -12,7 +12,7 @@ using Rubberduck.VBEditor.SafeComWrappers.Abstract;
 namespace Rubberduck.CodeTools
 {
     /// <summary>Shows progress with Cancel during unit test runs, and keeps the results for reports and the execution log.</summary>
-    internal sealed class TestRunMonitor : ICodeToolSet, IDisposable
+    public sealed class TestRunMonitor : IDisposable
     {
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
         private readonly ITestEngine _engine;
@@ -87,13 +87,9 @@ namespace Rubberduck.CodeTools
             _form = null;
         }
 
-        public IEnumerable<CodeTool> Tools()
-        {
-            yield return new CodeTool("Unit Testing", "Run All Tests", () => _engine.Run(_engine.Tests));
-            yield return new CodeTool("Unit Testing", "Save Report of Last Run (JUnit)...", () => Save("xml", _report.JUnit()));
-            yield return new CodeTool("Unit Testing", "Save Report of Last Run (HTML)...", () => Save("html", _report.Html()));
-            yield return new CodeTool("Unit Testing", "Show Execution Log", () => new TextForm("Test Execution Log", _files.File.Exists(LogPath) ? _files.File.ReadAllText(LogPath) : string.Empty, "tsv").Show());
-        }
+        public void SaveJUnit() => Save("xml", _report.JUnit());
+        public void SaveHtml() => Save("html", _report.Html());
+        public void ShowLog() => new TextForm("Test Execution Log", _files.File.Exists(LogPath) ? _files.File.ReadAllText(LogPath) : string.Empty, "tsv").Show();
 
         private void Save(string extension, string text)
         {

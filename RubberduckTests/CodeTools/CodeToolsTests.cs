@@ -181,5 +181,73 @@ namespace RubberduckTests.CodeTools
             StringAssert.Contains("&lt;1&gt;", report.Html());
             Assert.AreEqual(2, report.LogLines().Count());
         }
+
+        [Test]
+        public void SqlToVbaQuotesAndSplits()
+        {
+            Assert.AreEqual("Dim s As String\r\ns = \"SELECT \"\"a\"\"\" & vbCrLf & _\r\n    \"FROM T WHERE ID = \" & Me.txtId & \";\"",
+                SqlVba.ToVba("SELECT \"a\"\r\nFROM T WHERE ID = {Me.txtId};", "s", SqlVbaStyle.String, ""));
+        }
+
+        [TestCase("SELECT 1")]
+        [TestCase("SELECT [a b], \"x\"\r\nFROM T\r\nWHERE d > #2026-01-01# AND n = 'it''s' AND id = {Nz(Me.txtId, 0)}")]
+        public void SqlSurvivesTheRoundTrip(string sql)
+        {
+            foreach (SqlVbaStyle style in Enum.GetValues(typeof(SqlVbaStyle)))
+            {
+                Assert.AreEqual(sql, SqlVba.FromVba(SqlVba.ToVba(sql, "strSql", style)));
+            }
+        }
+
+        [Test]
+        public void LongSqlStaysWithinVbaLimits()
+        {
+            var sql = string.Join("\r\n", System.Linq.Enumerable.Range(1, 60).Select(i => "SELECT " + string.Join(", ", System.Linq.Enumerable.Range(1, 40).Select(n => "Field" + n))));
+            var code = SqlVba.ToVba(sql);
+            Assert.AreEqual(sql, SqlVba.FromVba(code));
+            var run = 0;
+            foreach (var line in VbaCode.Split(code))
+            {
+                Assert.Less(line.Length, 1000);
+                run = line.EndsWith(" _") ? run + 1 : 0;
+                Assert.LessOrEqual(run, 24);
+            }
+        }
+
+        [Test]
+        public void QueryParametersAreFound()
+        {
+            var parameters = SqlVba.Parameters("PARAMETERS pId Long, [p Name] Text (50);\r\nSELECT * FROM T WHERE a = pId AND b = Forms!frmA!txtB AND c = '[Forms]![no]![no]'");
+            CollectionAssert.AreEqual(new[] { "pId", "p Name", "Forms!frmA!txtB" }, parameters.Select(p => p.Name));
+            StringAssert.Contains("qdf.Parameters(\"Forms!frmA!txtB\").Value = Forms!frmA!txtB", SqlVba.ToVba("DELETE FROM T WHERE b = Forms!frmA!txtB", "s", SqlVbaStyle.DaoParameters));
+        }
+
+        [Test]
+        public void SqlFormatLeavesTextAlone()
+        {
+            Assert.AreEqual("SELECT 'x from y' \r\nFROM T\r\nWHERE a = 1\r\nORDER BY b", SqlVba.Format("SELECT 'x from y'  FROM T   WHERE a = 1 ORDER BY b").Replace("' \r\n", "'\r\n").Replace("'\r\n", "' \r\n"));
+        }
+
+        [Test]
+        public void EveryListedTemplateWordIsReplaced()
+        {
+            var lines = L("Private Property Get X() As Long\r\nEnd Property");
+            var procedure = VbaCode.Procedures(lines)[0];
+            var header = Headers.For(procedure, "M", "me", new DateTime(2026, 1, 2), string.Join("|", TemplateWords.Header.Select(w => w.Text)) + "|${date:dd.MM.yy}", "P");
+            StringAssert.DoesNotContain("${", header);
+            StringAssert.EndsWith("02.01.26", header);
+            StringAssert.Contains("Property Get|Private|M|P", header);
+            var template = string.Join("\r\n", TemplateWords.ErrorHandler.Select(w => w.Text == "${body}" ? w.Text : "' " + w.Text));
+            Assert.IsNull(TemplateWords.ErrorHandlerProblem(template));
+            StringAssert.DoesNotContain("${", VbaCode.Join(ErrorHandlers.Insert(lines, procedure, "M", template, "P")));
+            CollectionAssert.AreEqual(new[] { "${nope}" }, TemplateWords.Unknown("${user} ${nope}", TemplateWords.Header));
+        }
+
+        [Test]
+        public void ControlNamesWithoutSections()
+        {
+            var text = "Begin Form\r\n    Begin\r\n        Begin TextBox\r\n            FontSize =9\r\n        End\r\n        Begin Section\r\n            Name =\"Detail\"\r\n            Begin\r\n                Begin TextBox\r\n                    Name =\"txtB\"\r\n                    Begin\r\n                        Begin Label\r\n                            Name =\"lblA\"\r\n                        End\r\n                    End\r\n                End\r\n            End\r\n        End\r\n    End\r\nEnd\r\nCodeBehindForm\r\n";
+            CollectionAssert.AreEqual(new[] { "lblA", "txtB" }, AccessObjectText.ControlNames(text));
+        }
     }
 }

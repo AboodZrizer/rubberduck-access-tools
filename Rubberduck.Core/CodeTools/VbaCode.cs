@@ -176,30 +176,36 @@ namespace Rubberduck.CodeTools
             Enumerable.Range(procedure.BodyStart, procedure.Last - procedure.BodyStart)
                 .Any(i => Regex.IsMatch(VbaCode.StripComment(lines[i]), @"\bOn\s+Error\s+GoTo\s+(?!0\b|-1\b)\w+", RegexOptions.IgnoreCase));
 
-        private static (string[] Before, string[] After) Parts(string template, VbaProcedure procedure, string module)
+        private static (string[] Before, string[] After) Parts(string template, VbaProcedure procedure, string module, string project)
         {
-            var lines = VbaCode.Split(VbaCode.Fill(template, new Dictionary<string, string> { ["kind"] = procedure.Kind, ["procedure"] = procedure.Name, ["module"] = module }));
+            var values = TemplateWords.Values(procedure, module, project, Environment.UserName, DateTime.Now);
+            // Removing a handler has to find the same text later.
+            foreach (var changing in new[] { "date", "time", "year", "parameters", "returns" })
+            {
+                values.Remove(changing);
+            }
+            var lines = VbaCode.Split(VbaCode.Fill(template, values));
             var body = Array.FindIndex(lines, line => line.Trim() == "${body}");
             return body < 0 ? (new string[0], lines) : (lines.Take(body).ToArray(), lines.Skip(body + 1).ToArray());
         }
 
         /// <summary>The module's lines with the handler, or the same lines if the procedure already has one.</summary>
-        public static IReadOnlyList<string> Insert(IReadOnlyList<string> lines, VbaProcedure procedure, string module, string template = DefaultTemplate)
+        public static IReadOnlyList<string> Insert(IReadOnlyList<string> lines, VbaProcedure procedure, string module, string template = DefaultTemplate, string project = null)
         {
             if (HasHandler(lines, procedure))
             {
                 return lines;
             }
-            var (before, after) = Parts(template, procedure, module);
+            var (before, after) = Parts(template, procedure, module, project);
             return lines.Take(procedure.BodyStart).Concat(before)
                 .Concat(lines.Skip(procedure.BodyStart).Take(procedure.Last - procedure.BodyStart))
                 .Concat(after).Concat(lines.Skip(procedure.Last)).ToList();
         }
 
         /// <summary>Removes a handler that is exactly what the template produces; anything edited is left alone.</summary>
-        public static IReadOnlyList<string> Remove(IReadOnlyList<string> lines, VbaProcedure procedure, string module, string template = DefaultTemplate)
+        public static IReadOnlyList<string> Remove(IReadOnlyList<string> lines, VbaProcedure procedure, string module, string template = DefaultTemplate, string project = null)
         {
-            var (before, after) = Parts(template, procedure, module);
+            var (before, after) = Parts(template, procedure, module, project);
             bool Matches(int at, string[] part) => at >= procedure.BodyStart && at + part.Length <= procedure.Last
                 && part.Select((line, i) => Regex.Replace(lines[at + i], @"^\d+:?\s", string.Empty).Trim() == line.Trim()).All(same => same);
             var end = procedure.Last - after.Length;
@@ -225,18 +231,8 @@ namespace Rubberduck.CodeTools
             "${returns}" +
             "'---------------------------------------------------------------------------------------";
 
-        public static string For(VbaProcedure procedure, string module, string user, DateTime date, string template = DefaultTemplate)
-        {
-            var names = SplitParameters(procedure.Parameters)
-                .Select(parameter => Regex.Match(parameter, @"^(?:(?:Optional|ByVal|ByRef|ParamArray)\s+)*(\w+)", RegexOptions.IgnoreCase).Groups[1].Value)
-                .Where(name => name.Length > 0);
-            return VbaCode.Fill(template, new Dictionary<string, string>
-            {
-                ["procedure"] = procedure.Name, ["module"] = module, ["kind"] = procedure.Kind, ["user"] = user, ["date"] = date.ToString("yyyy-MM-dd"),
-                ["parameters"] = string.Concat(names.Select(name => "' Parameter : " + name + " - \r\n")),
-                ["returns"] = procedure.ReturnType.Length == 0 ? string.Empty : "' Returns   : " + procedure.ReturnType + "\r\n"
-            });
-        }
+        public static string For(VbaProcedure procedure, string module, string user, DateTime date, string template = DefaultTemplate, string project = null) =>
+            VbaCode.Fill(TemplateWords.FillTime(template, date), TemplateWords.Values(procedure, module, project, user, date));
 
         public static IEnumerable<string> SplitParameters(string parameters)
         {
@@ -265,7 +261,7 @@ namespace Rubberduck.CodeTools
     public static class Snippets
     {
         public const string Cursor = "$CURSOR$";
-        private static readonly string[] BuiltIn = { "module", "procedure", "user", "date" };
+        private static readonly string[] BuiltIn = { "module", "procedure", "project", "user", "date", "time", "year" };
 
         public static IReadOnlyList<(string Name, string Default)> Parameters(string snippet) =>
             Regex.Matches(snippet, @"\$\{(\w+)(?::([^}]*))?\}").Cast<Match>()

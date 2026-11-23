@@ -23,6 +23,7 @@ namespace Rubberduck
         private readonly ISelectionChangeService _selectionService;
         private readonly RubberduckCommandBar _stateBar;
         private readonly EditingCommandBar _editingBar;
+        private readonly CodeToolsCommandBar _codeToolsBar;
 
         private static readonly Logger _logger = LogManager.GetCurrentClassLogger();
 
@@ -31,7 +32,7 @@ namespace Rubberduck
         private readonly Rubberduck.UI.AutoHide.IAutoHideManager _autoHide;
 
         public AppMenu(IEnumerable<IParentMenuItem> menus, IParseCoordinator parser, ISelectionChangeService selectionService, RubberduckCommandBar stateBar,
-            EditingCommandBar editingBar, ModuleTabsPanelPresenter tabsPanel, ICodeWindowTracker codeWindowTracker,
+            EditingCommandBar editingBar, CodeToolsCommandBar codeToolsBar, ModuleTabsPanelPresenter tabsPanel, ICodeWindowTracker codeWindowTracker,
             Rubberduck.UI.AutoHide.IAutoHideManager autoHide)
         {
             _menus = menus.ToList();
@@ -39,6 +40,7 @@ namespace Rubberduck
             _selectionService = selectionService;
             _stateBar = stateBar;
             _editingBar = editingBar;
+            _codeToolsBar = codeToolsBar;
             _tabsPanel = tabsPanel;
             _codeWindowTracker = codeWindowTracker;
             _autoHide = autoHide;
@@ -61,7 +63,7 @@ namespace Rubberduck
         {
             try
             {
-                var bars = new AppCommandBarBase[] { _stateBar, _editingBar }.Where(bar => bar != null)
+                var bars = new AppCommandBarBase[] { _stateBar, _editingBar, _codeToolsBar }.Where(bar => bar != null)
                     .Select(bar => (Bar: bar, Saved: bar.SavedPlacement))
                     .Where(item => item.Saved != null)
                     .OrderBy(item => item.Saved.Position).ThenBy(item => item.Saved.Row).ThenBy(item => item.Saved.Top).ThenBy(item => item.Saved.Left)
@@ -109,6 +111,14 @@ namespace Rubberduck
             {
                 // The editing toolbar is optional: never fail the add-in's initialization because of it.
                 _logger.Error(exception, $"Initializing the {EditingCommandBar.ToolbarName} toolbar failed.");
+            }
+            try
+            {
+                _codeToolsBar?.Initialize();
+            }
+            catch (Exception exception)
+            {
+                _logger.Error(exception, $"Initializing the {CodeToolsCommandBar.ToolbarName} toolbar failed.");
             }
         }
 
@@ -232,13 +242,14 @@ namespace Rubberduck
             _selectionService.SelectedDeclarationChanged -= OnSelectedDeclarationChange;
 
             // Snapshot every toolbar's placement before any bar is removed (removing one moves the others).
-            foreach (var bar in new AppCommandBarBase[] { _stateBar, _editingBar }.Where(bar => bar != null))
+            foreach (var bar in new AppCommandBarBase[] { _stateBar, _editingBar, _codeToolsBar }.Where(bar => bar != null))
             {
                 bar.RememberPlacement();
             }
 
             try
             {
+                _codeToolsBar?.Dispose();
                 _editingBar?.Dispose();
             }
             catch (Exception exception)

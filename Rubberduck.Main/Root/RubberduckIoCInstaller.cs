@@ -697,6 +697,9 @@ namespace Rubberduck.Root
 
         private void RegisterEditingCommandBar(IWindsorContainer container)
         {
+            container.Register(Component.For<CodeToolsCommandBar>()
+                .LifestyleTransient()
+                .OnCreate((kernel, item) => item.Parent = kernel.Resolve<ICommandBars>()));
             container.Register(Component.For<EditingCommandBar>()
                 .LifestyleTransient()
                 .DependsOn(Dependency.OnComponentCollection<IEnumerable<ICommandMenuItem>>(EditingCommandBarItems()))
@@ -713,9 +716,10 @@ namespace Rubberduck.Root
             // The module tab strip is hosted above the code area by the layout manager (not a VBE tool window).
             container.Register(Component.For<Rubberduck.UI.DockPanels.ModuleTabsPanelPresenter>().LifestyleSingleton());
 
+            container.Register(Component.For<Rubberduck.CodeTools.TestRunMonitor>().LifestyleSingleton());
             container.Register(Component.For<Rubberduck.CodeTools.CodeNavigation>().LifestyleSingleton());
             container.Register(Classes.FromAssemblyContaining<Rubberduck.CodeTools.ICodeToolSet>().IncludeNonPublicTypes()
-                .BasedOn<Rubberduck.CodeTools.ICodeToolSet>().WithService.Base().LifestyleSingleton());
+                .BasedOn<Rubberduck.CodeTools.ICodeToolSet>().WithService.Base().WithServiceSelf().LifestyleSingleton());
 
             // Long operations (indent project, ...) block VBE input and show progress.
             container.Register(Component.For<Rubberduck.UI.Progress.IProgressRunner>().ImplementedBy<Rubberduck.UI.Progress.ProgressRunner>().LifestyleSingleton());
@@ -746,8 +750,7 @@ namespace Rubberduck.Root
                 typeof(NoIndentAnnotationToolbarItem),
                 typeof(SearchSymbolsToolbarItem),
                 typeof(NavigateBackToolbarItem),
-                typeof(NavigateForwardToolbarItem),
-                typeof(CodeToolsToolbarItem)
+                typeof(NavigateForwardToolbarItem)
             };
         }
 
@@ -804,7 +807,11 @@ namespace Rubberduck.Root
                 typeof(TestExplorerCommandMenuItem),
                 typeof(AddTestModuleCommandMenuItem),
                 typeof(AddTestMethodCommandMenuItem),
-                typeof(AddTestMethodExpectedErrorCommandMenuItem)
+                typeof(AddTestMethodExpectedErrorCommandMenuItem),
+                typeof(AddTestDatabaseModuleMenuItem),
+                typeof(SaveJUnitReportMenuItem),
+                typeof(SaveHtmlReportMenuItem),
+                typeof(ShowTestLogMenuItem)
             };
         }
 

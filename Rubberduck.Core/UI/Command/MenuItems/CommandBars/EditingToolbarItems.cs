@@ -18,8 +18,7 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
         NoIndentAnnotation,
         SearchSymbols,
         Back,
-        Forward,
-        CodeTools
+        Forward
     }
 
     /// <summary>

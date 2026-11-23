@@ -78,15 +78,48 @@ namespace Rubberduck.CodeTools
         }
     }
 
-    /// <summary>Asks for one or more texts.</summary>
+    internal sealed class PromptField
+    {
+        public PromptField(string label, string value, IEnumerable<string> choices = null)
+        {
+            Label = label;
+            Value = value;
+            Choices = choices?.ToArray();
+        }
+
+        public string Label { get; }
+        public string Value { get; }
+        public string[] Choices { get; }
+
+        /// <summary>A drop-down list; the value is selected, or else the first choice.</summary>
+        public static PromptField Choice(string label, IEnumerable<string> choices, string value = null) => new PromptField(label, value, choices);
+        public static implicit operator PromptField((string Label, string Value) text) => new PromptField(text.Label, text.Value);
+
+        public Control CreateControl()
+        {
+            if (Choices == null)
+            {
+                return new TextBox { Text = Value, Width = 300, AccessibleName = Label };
+            }
+            var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, MaxDropDownItems = 20, AccessibleName = Label };
+            list.Items.AddRange(Choices.Cast<object>().ToArray());
+            if (Choices.Length > 0)
+            {
+                list.SelectedIndex = Math.Max(0, Array.IndexOf(Choices, Value));
+            }
+            return list;
+        }
+    }
+
+    /// <summary>Asks for one or more texts or choices.</summary>
     internal static class PromptForm
     {
-        public static string[] Ask(string title, params (string Label, string Value)[] fields)
+        public static string[] Ask(string title, params PromptField[] fields)
         {
             using (var form = new Form { Text = "Rubberduck - " + title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
             {
                 var table = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
-                var boxes = fields.Select(field => new TextBox { Text = field.Value, Width = 300 }).ToArray();
+                var boxes = fields.Select(field => field.CreateControl()).ToArray();
                 for (var i = 0; i < fields.Length; i++)
                 {
                     table.Controls.Add(new Label { Text = fields[i].Label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, i);

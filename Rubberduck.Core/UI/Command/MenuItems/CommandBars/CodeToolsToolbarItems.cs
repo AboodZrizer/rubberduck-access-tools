@@ -35,12 +35,4 @@ namespace Rubberduck.UI.Command.MenuItems.CommandBars
         public override int BuiltInFaceId => 1018;
         public override int DisplayOrder => (int)EditingToolbarItemDisplayOrder.Forward;
     }
-
-    public sealed class CodeToolsToolbarItem : FaceToolbarItemBase
-    {
-        public CodeToolsToolbarItem(CodeToolsCommand command) : base(command) { }
-        public override string Key => "EditingToolbar_CodeTools";
-        public override int BuiltInFaceId => 548;
-        public override int DisplayOrder => (int)EditingToolbarItemDisplayOrder.CodeTools;
-    }
 }

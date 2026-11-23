@@ -50,7 +50,7 @@ namespace Rubberduck.CodeTools
         }
 
         /// <summary>Runs an edit on (lines, caret line 0-based, module name); returns false without an active module.</summary>
-        public bool Edit(Func<IReadOnlyList<string>, int, string, IReadOnlyList<string>> edit)
+        public bool Edit(Func<IReadOnlyList<string>, int, QualifiedModuleName, IReadOnlyList<string>> edit)
         {
             using (var pane = _vbe.ActiveCodePane)
             {
@@ -63,7 +63,7 @@ namespace Rubberduck.CodeTools
                 using (var module = pane.CodeModule)
                 {
                     var before = Read(module);
-                    var after = edit(before, selection.StartLine - 1, pane.QualifiedModuleName.ComponentName);
+                    var after = edit(before, selection.StartLine - 1, pane.QualifiedModuleName);
                     Replace(module, before, after);
                 }
                 pane.Selection = selection;
@@ -257,39 +257,11 @@ namespace Rubberduck.CodeTools
         }
     }
 
-    /// <summary>Shows the tools menu at the mouse position.</summary>
-    [ComVisible(false)]
-    public class CodeToolsCommand : CommandBase
-    {
-        private readonly IEnumerable<ICodeToolSet> _sets;
-        private ContextMenuStrip _menu;
-
-        public CodeToolsCommand(IEnumerable<ICodeToolSet> sets)
-        {
-            _sets = sets;
-        }
-
-        protected override void OnExecute(object parameter)
-        {
-            _menu?.Dispose();
-            _menu = new ContextMenuStrip { AccessibleName = "Rubberduck tools" };
-            foreach (var group in _sets.SelectMany(set => set.Tools()).GroupBy(tool => tool.Group))
-            {
-                var parent = new ToolStripMenuItem(group.Key);
-                foreach (var tool in group)
-                {
-                    parent.DropDownItems.Add(tool.Title, null, (s, e) => CodeToolRunner.Run(tool));
-                }
-                _menu.Items.Add(parent);
-            }
-            // After the toolbar or menu handled the click; otherwise the menu closes with it.
-            var position = Cursor.Position;
-            CodeToolRunner.Later(() => _menu.Show(position));
-        }
-    }
-
     internal static class CodeToolRunner
     {
+        /// <summary>After a tool ran; the menus check whether their content changed.</summary>
+        public static event Action ToolRan;
+
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
 
         public static void Later(Action action)
@@ -303,7 +275,7 @@ namespace Rubberduck.CodeTools
             timer.Start();
         }
 
-        public static void Run(CodeTool tool, Action done = null)
+        public static void Run(CodeTool tool)
         {
             // After the menu closed: tools may show dialogs or change the code.
             Later(() =>
@@ -311,7 +283,7 @@ namespace Rubberduck.CodeTools
                 try
                 {
                     tool.Run();
-                    done?.Invoke();
+                    ToolRan?.Invoke();
                 }
                 catch (Exception exception)
                 {
@@ -351,7 +323,7 @@ namespace Rubberduck.CodeTools
         private string ErrorTemplate() => Template("ErrorHandler.txt", ErrorHandlers.DefaultTemplate);
         private string HeaderTemplate() => Template("ProcedureHeader.txt", Headers.DefaultTemplate);
 
-        private void EachProcedure(bool wholeModule, Func<IReadOnlyList<string>, VbaProcedure, string, IReadOnlyList<string>> edit) =>
+        private void EachProcedure(bool wholeModule, Func<IReadOnlyList<string>, VbaProcedure, QualifiedModuleName, IReadOnlyList<string>> edit) =>
             _editor.Edit((lines, caret, module) =>
             {
                 var procedures = wholeModule ? VbaCode.Procedures(lines).Reverse().ToList() : new[] { VbaCode.ProcedureAt(lines, caret) }.Where(p => p != null).ToList();
@@ -363,32 +335,34 @@ namespace Rubberduck.CodeTools
             foreach (var module in new[] { false, true })
             {
                 var where = module ? "All Procedures of Module" : "Procedure";
-                yield return new CodeTool("Error Handler", "Insert in " + where, () => EachProcedure(module, (l, p, m) => ErrorHandlers.Insert(l, p, m, ErrorTemplate())));
-                yield return new CodeTool("Error Handler", "Remove from " + where, () => EachProcedure(module, (l, p, m) => ErrorHandlers.Remove(l, p, m, ErrorTemplate())));
+                yield return new CodeTool("Error Handler", "Insert in " + where, () => EachProcedure(module, (l, p, m) => ErrorHandlers.Insert(l, p, m.ComponentName, ErrorTemplate(), m.ProjectName)));
+                yield return new CodeTool("Error Handler", "Remove from " + where, () => EachProcedure(module, (l, p, m) => ErrorHandlers.Remove(l, p, m.ComponentName, ErrorTemplate(), m.ProjectName)));
                 yield return new CodeTool("Line Numbers", "Add to " + where, () => EachProcedure(module, (l, p, m) => LineNumbering.Add(l, p)));
                 yield return new CodeTool("Line Numbers", "Remove from " + where, () => EachProcedure(module, (l, p, m) => LineNumbering.Remove(l, p)));
                 yield return new CodeTool("Headers", "Insert for " + where, () => EachProcedure(module, (l, p, m) => InsertHeader(l, p, m)));
             }
-            yield return new CodeTool("Error Handler", "Edit Template...", () => { ErrorTemplate(); OpenFolder(Folder); });
-            yield return new CodeTool("Headers", "Edit Template...", () => { HeaderTemplate(); OpenFolder(Folder); });
+            yield return new CodeTool("Error Handler", "Edit Template...", () => EditTemplate("Error Handler Template", "ErrorHandler.txt", ErrorTemplate(), ErrorHandlers.DefaultTemplate, TemplateWords.ErrorHandler, PreviewError, TemplateWords.ErrorHandlerProblem));
+            yield return new CodeTool("Headers", "Edit Template...", () => EditTemplate("Header Template", "ProcedureHeader.txt", HeaderTemplate(), Headers.DefaultTemplate, TemplateWords.Header, PreviewHeader, null));
 
             foreach (var (title, path) in SnippetFiles())
             {
                 yield return new CodeTool("Snippets", title, () => InsertSnippet(_files.File.ReadAllText(path)));
             }
             yield return new CodeTool("Snippets", "Save Selection as Snippet...", SaveSnippet);
+            yield return new CodeTool("Snippets", "New Snippet...", () => EditSnippet("Dim ${name:value} As String\r\n$CURSOR$", string.Empty));
+            yield return new CodeTool("Snippets", "Edit Snippet...", ChooseSnippet);
             yield return new CodeTool("Snippets", "Open Personal Folder", () => OpenFolder(PersonalSnippets()));
             yield return new CodeTool("Snippets", "Set Team Folder...", SetTeamFolder);
         }
 
-        private IReadOnlyList<string> InsertHeader(IReadOnlyList<string> lines, VbaProcedure procedure, string module)
+        private IReadOnlyList<string> InsertHeader(IReadOnlyList<string> lines, VbaProcedure procedure, QualifiedModuleName module)
         {
             // A comment directly above (also an annotation) means there already is a header.
             if (procedure.First > 0 && lines[procedure.First - 1].TrimStart().StartsWith("'"))
             {
                 return lines;
             }
-            var header = VbaCode.Split(Headers.For(procedure, module, Environment.UserName, DateTime.Now, HeaderTemplate()));
+            var header = VbaCode.Split(Headers.For(procedure, module.ComponentName, Environment.UserName, DateTime.Now, HeaderTemplate(), module.ProjectName));
             return lines.Take(procedure.First).Concat(header).Concat(lines.Skip(procedure.First)).ToList();
         }
 
@@ -420,10 +394,12 @@ namespace Rubberduck.CodeTools
         private void InsertSnippet(string snippet)
         {
             var parameters = Snippets.Parameters(snippet);
-            var values = new Dictionary<string, string> { ["user"] = Environment.UserName, ["date"] = DateTime.Now.ToString("yyyy-MM-dd") };
+            var values = new Dictionary<string, string> { ["user"] = Environment.UserName };
+            TemplateWords.AddTime(values, DateTime.Now);
+            snippet = TemplateWords.FillTime(snippet, DateTime.Now);
             if (parameters.Count > 0)
             {
-                var answers = PromptForm.Ask("Insert Snippet", parameters.Select(p => (p.Name, p.Default)).ToArray());
+                var answers = PromptForm.Ask("Insert Snippet", parameters.Select(p => new PromptField(p.Name, p.Default)).ToArray());
                 if (answers == null)
                 {
                     return;
@@ -436,7 +412,8 @@ namespace Rubberduck.CodeTools
             (int Line, int Column) cursor = (-1, 0);
             _editor.Edit((lines, caret, module) =>
             {
-                values["module"] = module;
+                values["module"] = module.ComponentName;
+                values["project"] = module.ProjectName;
                 values["procedure"] = VbaCode.ProcedureAt(lines, caret)?.Name ?? string.Empty;
                 var current = caret < lines.Count ? lines[caret] : string.Empty;
                 var indent = current.Substring(0, current.Length - current.TrimStart().Length);
@@ -468,21 +445,64 @@ namespace Rubberduck.CodeTools
                     var selection = pane.Selection;
                     text = module.GetLines(selection.StartLine, selection.EndLine - selection.StartLine + 1);
                 }
-                var answer = PromptForm.Ask("Save Snippet", ("Name", string.Empty));
-                if (!string.IsNullOrWhiteSpace(answer?[0]))
-                {
-                    _files.File.WriteAllText(_files.Path.Combine(PersonalSnippets(), AccessObjectText.FileName(answer[0].Trim()) + ".snippet"), text);
-                }
+                EditSnippet(text, string.Empty);
             }
+        }
+
+        private void EditSnippet(string text, string name)
+        {
+            var edited = TemplateForm.Edit("Snippet", text, null, TemplateWords.Snippet, PreviewSnippet);
+            if (edited == null)
+            {
+                return;
+            }
+            var answer = PromptForm.Ask("Save Snippet", ("Name", name));
+            if (!string.IsNullOrWhiteSpace(answer?[0]))
+            {
+                _files.File.WriteAllText(_files.Path.Combine(PersonalSnippets(), AccessObjectText.FileName(answer[0].Trim()) + ".snippet"), edited);
+            }
+        }
+
+        private void ChooseSnippet()
+        {
+            var files = SnippetFiles().Where(file => !file.Title.StartsWith("Team: ")).ToList();
+            var answer = PromptForm.Ask("Edit Snippet", PromptField.Choice("Snippet", files.Select(file => file.Title)));
+            if (answer != null)
+            {
+                EditSnippet(_files.File.ReadAllText(files.First(file => file.Title == answer[0]).Path), answer[0]);
+            }
+        }
+
+        private void EditTemplate(string title, string file, string template, string standard, IReadOnlyList<TemplateWord> words, Func<string, string> preview, Func<string, string> problem)
+        {
+            var edited = TemplateForm.Edit(title, template, standard, words, preview, problem);
+            if (edited != null)
+            {
+                _files.File.WriteAllText(_files.Path.Combine(Folder, file), edited);
+            }
+        }
+
+        private static readonly string[] Sample = { "Public Function GetPrice(ByVal itemId As Long, Optional ByVal discount As Double) As Currency", "    GetPrice = 10", "End Function" };
+
+        private static string PreviewError(string template) =>
+            VbaCode.Join(ErrorHandlers.Insert(Sample, VbaCode.Procedures(Sample)[0], "Module1", template, "MyProject"));
+
+        private static string PreviewHeader(string template) =>
+            Headers.For(VbaCode.Procedures(Sample)[0], "Module1", Environment.UserName, DateTime.Now, template.TrimEnd('\r', '\n'), "MyProject") + "\r\n" + VbaCode.Join(Sample);
+
+        private static string PreviewSnippet(string snippet)
+        {
+            var values = TemplateWords.Values(VbaCode.Procedures(Sample)[0], "Module1", "MyProject", Environment.UserName, DateTime.Now);
+            return VbaCode.Join(Snippets.Expand(TemplateWords.FillTime(snippet, DateTime.Now), values, string.Empty).Lines);
         }
 
         private void SetTeamFolder()
         {
-            var answer = PromptForm.Ask("Team Snippets", ("Folder", TeamSnippets()));
-            if (answer != null)
+            var folder = AccessToolSet.AskFolder("Folder with your team's snippets");
+            if (folder != null)
             {
                 _files.Directory.CreateDirectory(Folder);
-                _files.File.WriteAllText(TeamFile, answer[0].Trim());
+                _files.File.WriteAllText(TeamFile, folder);
             }
         }
     }

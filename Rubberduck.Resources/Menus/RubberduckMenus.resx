@@ -335,9 +335,6 @@
   <data name="EditingToolbar_Back" xml:space="preserve">
     <value>Back</value>
   </data>
-  <data name="EditingToolbar_CodeTools" xml:space="preserve">
-    <value>Rubberduck tools</value>
-  </data>
   <data name="EditingToolbar_Forward" xml:space="preserve">
     <value>Forward</value>
   </data>
@@ -346,5 +343,17 @@
   </data>
   <data name="RubberduckMenu_CodeTools" xml:space="preserve">
     <value>Code Tools</value>
+  </data>
+  <data name="UnitTestingMenu_AddTestDatabaseModule" xml:space="preserve">
+    <value>Add Test Database Module</value>
+  </data>
+  <data name="UnitTestingMenu_SaveHtml" xml:space="preserve">
+    <value>Save Report of Last Run (HTML)...</value>
+  </data>
+  <data name="UnitTestingMenu_SaveJUnit" xml:space="preserve">
+    <value>Save Report of Last Run (JUnit)...</value>
+  </data>
+  <data name="UnitTestingMenu_ShowLog" xml:space="preserve">
+    <value>Show Execution Log</value>
   </data>
 </root>

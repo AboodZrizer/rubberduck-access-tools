@@ -350,7 +350,7 @@ namespace Rubberduck.CodeTools
         }
     }
 
-    internal sealed class AccessToolSet : ICodeToolSet
+    public sealed class AccessToolSet : ICodeToolSet
     {
         private readonly IVBE _vbe;
         private readonly RubberduckParserState _state;
@@ -376,13 +376,16 @@ namespace Rubberduck.CodeTools
             yield return new CodeTool("Access", "Scan Forms, Reports and Macros for Used Procedures", ScanUsages);
             yield return new CodeTool("Access", "Rename Control...", RenameControl);
             yield return new CodeTool("Database", "Database Explorer", ShowExplorer);
-            yield return new CodeTool("Database", "Check SQL Names in Module", CheckSql);
+            yield return new CodeTool("SQL", "SQL to VBA Converter...", () => ShowConverter(false));
+            yield return new CodeTool("SQL", "Selected VBA to SQL...", () => ShowConverter(true));
+            yield return new CodeTool("SQL", "Check SQL Names in Module", CheckSql);
             yield return new CodeTool("Database", "Generate Class and CRUD for Table...", GenerateTable);
             yield return new CodeTool("Database", "Generate Enum from Lookup Table...", GenerateEnum);
-            yield return new CodeTool("Unit Testing", "Add Test Database Module", () => AddModule(TestDatabaseModule.Name, ComponentType.StandardModule, TestDatabaseModule.Code));
         }
 
-        private static string AskFolder(string description)
+        public void AddTestDatabaseModule() => AddModule(TestDatabaseModule.Name, ComponentType.StandardModule, TestDatabaseModule.Code);
+
+        internal static string AskFolder(string description)
         {
             using (var dialog = new FolderBrowserDialog { Description = description })
             {
@@ -488,29 +491,108 @@ namespace Rubberduck.CodeTools
             {
                 module = pane == null || pane.IsWrappingNullReference ? string.Empty : pane.QualifiedModuleName.ComponentName;
             }
-            var answers = PromptForm.Ask("Rename Control", ("Form or report module", module), ("Control", string.Empty), ("New name", string.Empty));
-            if (answers == null || answers.Any(string.IsNullOrWhiteSpace))
+            var owners = _access.Objects().Where(item => item.Type == 2 || item.Type == 3)
+                .Select(item => (Title: (item.Type == 2 ? "Form_" : "Report_") + item.Name, item.Type, item.Name)).OrderBy(item => item.Title).ToList();
+            if (owners.Count == 0)
+            {
+                throw new InvalidOperationException("There are no forms or reports.");
+            }
+            var chosen = PromptForm.Ask("Rename Control (1 of 2)", PromptField.Choice("Form or report", owners.Select(item => item.Title), module));
+            if (chosen == null)
             {
                 return;
             }
-            var isForm = answers[0].StartsWith("Form_", StringComparison.OrdinalIgnoreCase);
-            if (!isForm && !answers[0].StartsWith("Report_", StringComparison.OrdinalIgnoreCase))
+            var owner = owners.First(item => item.Title == chosen[0]);
+            var controls = AccessObjectText.ControlNames(_access.ObjectText(owner.Type, owner.Name));
+            if (controls.Count == 0)
             {
-                throw new InvalidOperationException("The module name must start with Form_ or Report_.");
+                throw new InvalidOperationException(owner.Title + " has no controls.");
             }
-            var (oldName, newName) = (answers[1].Trim(), answers[2].Trim());
-            var changed = _access.RenameControl(isForm ? 2 : 3, answers[0].Substring(answers[0].IndexOf('_') + 1), oldName, newName);
-            using (var project = _vbe.ActiveVBProject)
-            using (var components = project.VBComponents)
-            using (var component = components[answers[0]])
-            using (var code = component.CodeModule)
+            var answers = PromptForm.Ask("Rename Control (2 of 2)", PromptField.Choice("Control", controls), ("New name", string.Empty));
+            if (answers == null || string.IsNullOrWhiteSpace(answers[1]))
+            {
+                return;
+            }
+            var (oldName, newName) = (answers[0], answers[1].Trim());
+            var changed = _access.RenameControl(owner.Type, owner.Name, oldName, newName);
+            ForModule(owner.Title, code =>
             {
                 var before = ActiveModuleEditor.Read(code);
                 ActiveModuleEditor.Replace(code, before, ControlRename.InCode(before, oldName, newName));
-            }
+            });
             _state.OnParseRequested(this);
-            Report("Rename Control", $"'{oldName}' is now '{newName}': its event procedures and the references in {answers[0]} were renamed, and {changed} property expressions. "
+            Report("Rename Control", $"'{oldName}' is now '{newName}': its event procedures and the references in {owner.Title} were renamed, and {changed} property expressions. "
                 + "References from other forms, queries and macros are not changed.");
+        }
+
+        /// <summary>Nothing happens if there is no such module (a form without code).</summary>
+        private void ForModule(string name, Action<ICodeModule> action)
+        {
+            using (var project = _vbe.ActiveVBProject)
+            using (var components = project.VBComponents)
+            {
+                foreach (var component in components)
+                {
+                    using (component)
+                    {
+                        if (string.Equals(component.Name, name, StringComparison.OrdinalIgnoreCase))
+                        {
+                            using (var code = component.CodeModule)
+                            {
+                                action(code);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private void ShowConverter(bool selection)
+        {
+            IReadOnlyDictionary<string, string> queries = new Dictionary<string, string>();
+            try
+            {
+                queries = _access.Schema().Queries;
+            }
+            catch (Exception exception) when (exception is InvalidOperationException || exception is COMException)
+            {
+                // not Access, or no database: the converter works without the list of saved queries
+            }
+            var code = string.Empty;
+            if (selection)
+            {
+                using (var pane = _vbe.ActiveCodePane)
+                {
+                    if (pane != null && !pane.IsWrappingNullReference)
+                    {
+                        using (var module = pane.CodeModule)
+                        {
+                            var lines = pane.Selection;
+                            code = module.GetLines(lines.StartLine, lines.EndLine - lines.StartLine + 1);
+                        }
+                    }
+                }
+                if (SqlVba.FromVba(code).Length == 0)
+                {
+                    throw new InvalidOperationException("Select the lines that build the SQL text first.");
+                }
+            }
+            new SqlVbaForm(queries, code, InsertLines).Show();
+        }
+
+        private void InsertLines(string text)
+        {
+            using (var pane = _vbe.ActiveCodePane)
+            {
+                if (text.Length == 0 || pane == null || pane.IsWrappingNullReference)
+                {
+                    return;
+                }
+                using (var module = pane.CodeModule)
+                {
+                    module.InsertLines(pane.Selection.StartLine, text);
+                }
+            }
         }
 
         private void ShowExplorer()
@@ -568,8 +650,13 @@ namespace Rubberduck.CodeTools
 
         private DbTable AskTable(string title)
         {
-            var answer = PromptForm.Ask(title, ("Table", string.Empty));
-            return answer == null ? null : _access.Schema().Table(answer[0].Trim()) ?? throw new InvalidOperationException($"There is no table '{answer[0]}'.");
+            var schema = _access.Schema();
+            if (schema.Tables.Count == 0)
+            {
+                throw new InvalidOperationException("The database has no tables.");
+            }
+            var answer = PromptForm.Ask(title, PromptField.Choice("Table", schema.Tables.Select(t => t.Name).OrderBy(name => name)));
+            return answer == null ? null : schema.Table(answer[0]);
         }
 
         private void GenerateTable()

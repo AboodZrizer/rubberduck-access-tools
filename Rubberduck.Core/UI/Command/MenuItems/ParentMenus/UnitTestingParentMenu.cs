@@ -19,6 +19,10 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         RunAllTests,
         AddTestModule,
         AddTestMethod,
-        AddTestMethodExpectedError
+        AddTestMethodExpectedError,
+        AddTestDatabaseModule,
+        SaveJUnit,
+        SaveHtml,
+        ShowLog
     }
 }

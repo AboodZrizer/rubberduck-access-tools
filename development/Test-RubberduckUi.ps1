@@ -292,7 +292,7 @@ try {
     $controls = @(foreach ($c in $edit.Controls) { $c })
     $faces = @($controls | Select-Object -First 4 | ForEach-Object FaceId)
     Check 'Editing toolbar shows the VBE Indent/Outdent/Comment/Uncomment faces' (($faces -join ',') -eq '15,14,192,2552') ("faces=" + ($faces -join ',') + " tooltips=" + (($controls | Select-Object -First 4 | ForEach-Object TooltipText) -join ' | '))
-    Check 'Editing toolbar has 11 Rubberduck buttons and no copied VBE controls' ($controls.Count -eq 11 -and @($controls | Where-Object BuiltIn).Count -eq 0) ((($controls | Select-Object -Skip 4 | ForEach-Object TooltipText) -join ' | '))
+    Check 'Editing toolbar has 10 Rubberduck buttons and no copied VBE controls' ($controls.Count -eq 10 -and @($controls | Where-Object BuiltIn).Count -eq 0) ((($controls | Select-Object -Skip 4 | ForEach-Object TooltipText) -join ' | '))
     # --- open three code windows
     $components = @(foreach ($c in $vbe.ActiveVBProject.VBComponents) { $c }) | Sort-Object Name
     $std = @($components | Where-Object Type -eq 1)
@@ -325,14 +325,27 @@ try {
         [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
         Check 'Symbol search goes to the chosen procedure' (Wait-Until { $vbe.ActiveCodePane.CodeModule.Parent.Name -eq $opened[0].Name } 8) ("$target in " + $vbe.ActiveCodePane.CodeModule.Parent.Name)
     }
-    $controls = @(foreach ($c in (Bars $vbe 'Rubberduck Editing')[0].Controls) { $c })
+    $app.CurrentDb().Execute('CREATE TABLE Customers (ID COUNTER PRIMARY KEY, Title TEXT(50))'); $app.CurrentDb().Execute('CREATE TABLE Orders (ID COUNTER PRIMARY KEY)')
+    $toolsBar = (Bars $vbe 'Rubberduck Code Tools')[0]
+    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and $toolsBar.Controls.Count -eq 8)
     [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
-    Click-Control $controls[10]
-    Start-Sleep -Seconds 1
-    [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{RIGHT}'); Start-Sleep -Milliseconds 500
-    ScreenShot $hwnd '21-tools-menu'
-    [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500
+    Click-Control (Find-Popup $toolsBar.Controls 'SQL'); Start-Sleep -Milliseconds 600
+    ScreenShot $hwnd '21-code-tools-toolbar'
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep -Milliseconds 400
+    foreach ($dialog in @('SQL', 'SQL to VBA Converter...', 'Rubberduck - SQL / VBA Converter', '23-sql-converter'), @('Error Handler', 'Edit Template...', 'Rubberduck - Error Handler Template', '24-template-editor'), @('Database', 'Generate Class and CRUD for Table...', 'Rubberduck - Generate Class and CRUD', '25-table-choice')) {
+        (Find-Control (Find-Popup $toolsBar.Controls $dialog[0]).Controls $dialog[1]).Execute()
+        $shown = Wait-Until { [Busy]::HasWindow($dialog[2]) } 10
+        Check "Dialog opens: $($dialog[1])" $shown
+        if ($shown) {
+            Start-Sleep -Milliseconds 500
+            if ($dialog[0] -eq 'SQL') { [System.Windows.Forms.SendKeys]::SendWait('SELECT * FROM T WHERE ID = 1'); Start-Sleep -Milliseconds 300 }
+            ScreenShot $hwnd $dialog[3]; [System.Windows.Forms.SendKeys]::SendWait('%{F4}'); Start-Sleep -Milliseconds 700
+            Check "Dialog closes: $($dialog[1])" (-not [Busy]::HasWindow($dialog[2]))
+        }
+    }
     $codeTools = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Code Tools'
+    $unit = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Unit Tests'
+    Check 'Test reports are in the Unit Tests menu' ([bool](Find-Control $unit.Controls 'Save Report of Last Run (JUnit)...') -and [bool](Find-Control $unit.Controls 'Show Execution Log'))
     $groups = @(foreach ($c in $codeTools.Controls) { $c })
     Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq 8 -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
     $lines = $vbe.ActiveCodePane.CodeModule.CountOfLines
