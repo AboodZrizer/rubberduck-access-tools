@@ -92,3 +92,14 @@ Rubberduck > Windows menu: Module Tabs (show/hide the strip) / Navigator Panel /
 
 ## 5. Verification
 See `BUILD_REPORT.md` for build, unit and real-Access UI results, and `docs/screenshots/` for the integrated UI captured from Access 64-bit with MZ-Tools loaded.
+
+## Tools menu, search and navigation
+
+Editing toolbar: Search symbols, Back, Forward, Rubberduck tools (also Rubberduck > Tools Menu). The menu is built from every
+`ICodeToolSet` (`Rubberduck.Core/CodeTools`): editing, analysis, Access, database, unit testing, worker. Pure text logic is in
+`VbaCode.cs` / `AccessText.cs` (tests: category `CodeTools`); Access objects are reached late-bound through `IHostApplicationObject`.
+Navigation goes through the VBE, so it works before the first parse. Real-Access test of export, import, schema and control
+rename: `development/Test-AccessTools.ps1`.
+
+`Rubberduck.Worker.exe` runs external database reads (always rolled back) and duplicate detection. The add-in creates a
+random-named pipe for the current user only and accepts only the process it started. Connection strings are neither stored nor logged.

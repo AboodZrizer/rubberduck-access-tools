@@ -71,12 +71,15 @@ namespace Rubberduck.CodeTools
     /// <summary>The open Access application: object text, schema, export and import.</summary>
     internal sealed class AccessApplication
     {
-        private readonly IVBE _vbe;
+        private readonly Func<object> _application;
         private readonly IFileSystem _files;
 
         public AccessApplication(IVBE vbe, IFileSystem files)
+            : this(() => (vbe.HostApplication() as IHostApplicationObject)?.ApplicationObject, files) { }
+
+        public AccessApplication(Func<object> application, IFileSystem files)
         {
-            _vbe = vbe;
+            _application = application;
             _files = files;
         }
 
@@ -87,7 +90,7 @@ namespace Rubberduck.CodeTools
         };
 
         public object Application =>
-            (_vbe.HostApplication() as IHostApplicationObject)?.ApplicationObject ?? throw new InvalidOperationException("This tool needs Microsoft Access.");
+            _application() ?? throw new InvalidOperationException("This tool needs Microsoft Access.");
 
         public IReadOnlyList<(int Type, string Folder, string Extension, string Name)> Objects()
         {
@@ -108,7 +111,8 @@ namespace Rubberduck.CodeTools
                 {
                     com.Call(Application, "SaveAsText", type, name, path);
                 }
-                return _files.File.ReadAllText(path); // detects UTF-16 by its byte order mark
+                // Forms, reports and macros are UTF-16 with a byte order mark; modules use the system code page.
+                return _files.File.ReadAllText(path, Encoding.Default);
             }
             finally
             {

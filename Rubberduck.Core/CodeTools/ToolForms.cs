@@ -25,6 +25,7 @@ namespace Rubberduck.CodeTools
             Font = SystemFonts.MessageBoxFont;
             Controls.Add(_list);
             Controls.Add(_text);
+            ActiveControl = _text;
             _text.TextChanged += (s, e) => Fill();
             _list.DoubleClick += (s, e) => Accept();
             KeyDown += (s, e) =>

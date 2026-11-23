@@ -298,6 +298,38 @@ try {
     $firstTab = TabElements $vbe | Select-Object -First 1
     $codeArea = [Edge]::CodeArea([IntPtr]$hwnd)
     Check 'Tab strip sits directly above the code area' ($firstTab -and ($firstTab.Top + $firstTab.Height) -le $codeArea.Top + 1 -and ($codeArea.Top - ($firstTab.Top + $firstTab.Height)) -le 8) ("tab bottom=$($firstTab.Top + $firstTab.Height) code top=$($codeArea.Top)")
+    # --- tools menu, symbol search, Back/Forward
+    $opened[0].CodeModule.CodePane.Show(); Start-Sleep -Seconds 2
+    $opened[2].CodeModule.CodePane.Show(); Start-Sleep -Seconds 2
+    $controls[8].Execute()
+    Check 'Back returns to the previous module' (Wait-Until { $vbe.ActiveCodePane.CodeModule.Parent.Name -eq $opened[0].Name } 5) ($vbe.ActiveCodePane.CodeModule.Parent.Name)
+    $controls[9].Execute()
+    Check 'Forward goes there again' (Wait-Until { $vbe.ActiveCodePane.CodeModule.Parent.Name -eq $opened[2].Name } 5) ($vbe.ActiveCodePane.CodeModule.Parent.Name)
+    $opened[1].CodeModule.CodePane.Show()
+    $state = (Bars $vbe 'Rubberduck')[0]
+    (Find-Control $state.Controls '*').Execute()
+    Check 'Parsing finishes' (Wait-Until { @(foreach ($c in $state.Controls) { $c.Caption }) -match 'Ready' } 180) ((@(foreach ($c in $state.Controls) { $c.Caption })) -join '|')
+    [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
+    $target = $null
+    for ($i = 1; $i -le $opened[0].CodeModule.CountOfLines -and -not $target; $i++) { if ($opened[0].CodeModule.Lines($i, 1) -match '^(?:Public |Private )?(?:Sub|Function) (\w+)') { $target = $Matches[1] } }
+    Click-Control $controls[7]
+    $found = Wait-Until { [Busy]::HasWindow('Rubberduck - Search Symbols') } 15
+    Check 'Symbol search opens' $found
+    if ($found) {
+        [System.Windows.Forms.SendKeys]::SendWait("$($opened[0].Name).$target"); Start-Sleep -Milliseconds 700
+        ScreenShot $hwnd '20-symbol-search'
+        [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+        Check 'Symbol search goes to the chosen procedure' (Wait-Until { $vbe.ActiveCodePane.CodeModule.Parent.Name -eq $opened[0].Name } 8) ("$target in " + $vbe.ActiveCodePane.CodeModule.Parent.Name)
+    }
+    $controls = @(foreach ($c in (Bars $vbe 'Rubberduck Editing')[0].Controls) { $c })
+    [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
+    Click-Control $controls[10]
+    Start-Sleep -Seconds 1
+    [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{RIGHT}'); Start-Sleep -Milliseconds 500
+    ScreenShot $hwnd '21-tools-menu'
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500
+    Check 'VBE usable after the tools menu' ([Busy]::IsEnabled([IntPtr]$hwnd))
+    $opened[2].CodeModule.CodePane.Show()
     Check 'Active tab follows the active window' (Wait-Until { (ActiveTab $vbe) -eq $opened[2].Name } 5) ("active=" + (ActiveTab $vbe))
     Shot $hwnd '01-tabs-and-toolbars'
 

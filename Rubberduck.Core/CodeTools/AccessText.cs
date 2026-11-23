@@ -210,13 +210,13 @@ namespace Rubberduck.CodeTools
                     if (line == skipIndent + "End") skipIndent = null;
                     continue;
                 }
-                var match = Regex.Match(line, @"^(\s*)(PrtMip|PrtDevMode|PrtDevModeW|PrtDevNames|PrtDevNamesW)\s*=\s*Begin\s*$");
+                var match = Regex.Match(line, @"^(\s*)(NameMap|PrtMip|PrtDevMode|PrtDevModeW|PrtDevNames|PrtDevNamesW)\s*=\s*Begin\s*$");
                 if (match.Success)
                 {
                     skipIndent = match.Groups[1].Value;
                     continue;
                 }
-                if (!Regex.IsMatch(line, @"^\s*Checksum\s*="))
+                if (!Regex.IsMatch(line, @"^\s*(?:Checksum|NoSaveCTIWhenDisabled)\s*="))
                 {
                     result.Add(line.TrimEnd());
                 }

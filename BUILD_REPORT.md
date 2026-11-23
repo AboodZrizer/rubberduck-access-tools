@@ -138,3 +138,9 @@ Official installer path: `Rubberduck.Deployment\InnoSetup\Rubberduck.Installer.B
 16. Pre-existing upstream behaviour: Rubberduck's selection-change service can log "Unobserved task exception ... DISP_E_BADCALLEE" right after code windows are closed (a background read of a closed pane). Logged only; no functional effect.
 17. The progress window can only repaint and react to Cancel between items (the work must run on the VBE thread). A single very large module therefore shows no movement while it is indented.
 18. Toolbar placement is stored per user in `%APPDATA%\Rubberduck\CommandBars.xml`. If several Office hosts run at once, the last one to close wins (the VBE's own dock layout behaves the same way).
+
+## Productivity suite (2026-11-23)
+
+Full unit suite at 9ae0aa31a: 9254 passed, 0 failed, 31 skipped. After it, fixes to export encoding, navigation and the tools
+menu: category `CodeTools` re-run only. Real Access with MZ-Tools: 55 UI checks passed; `Test-AccessTools.ps1`: all passed.
+Not verified: standard (non-admin) user, 32-bit Office, external ODBC/OLE DB servers, report controls rename.

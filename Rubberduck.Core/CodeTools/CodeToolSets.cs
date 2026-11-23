@@ -101,15 +101,13 @@ namespace Rubberduck.CodeTools
     {
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
         private readonly IVBE _vbe;
-        private readonly RubberduckParserState _state;
         private readonly Timer _timer = new Timer { Interval = 800 };
         private readonly NavigationHistory<(QualifiedModuleName Module, Selection Selection)> _history =
             new NavigationHistory<(QualifiedModuleName Module, Selection Selection)>((a, b) => a.Module.Equals(b.Module) && Math.Abs(a.Selection.StartLine - b.Selection.StartLine) < 10);
 
-        public CodeNavigation(IVBE vbe, RubberduckParserState state)
+        public CodeNavigation(IVBE vbe)
         {
             _vbe = vbe;
-            _state = state;
             _timer.Tick += (s, e) => Sample();
             _timer.Start();
         }
@@ -139,18 +137,41 @@ namespace Rubberduck.CodeTools
             Sample();
         }
 
+        // Through the VBE rather than the parser, so that it also works before the first parse.
+        private IVBComponent Component(QualifiedModuleName module)
+        {
+            using (var projects = _vbe.VBProjects)
+            {
+                foreach (var project in projects)
+                {
+                    using (project)
+                    {
+                        if (project.ProjectId != module.ProjectId)
+                        {
+                            continue;
+                        }
+                        using (var components = project.VBComponents)
+                        {
+                            return components[module.ComponentName];
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
         private bool Show(QualifiedModuleName module, Selection selection)
         {
             try
             {
-                var component = _state.ProjectsProvider.Component(module);
-                if (component == null)
+                using (var component = Component(module))
+                using (var code = component?.CodeModule)
+                using (var pane = code?.CodePane)
                 {
-                    return false;
-                }
-                using (var code = component.CodeModule)
-                using (var pane = code.CodePane)
-                {
+                    if (pane == null)
+                    {
+                        return false;
+                    }
                     pane.Show();
                     var line = Math.Max(1, Math.Min(selection.StartLine, code.CountOfLines));
                     pane.Selection = new Selection(line, selection.StartColumn, line, selection.StartLine == selection.EndLine ? selection.EndColumn : selection.StartColumn);
@@ -220,6 +241,12 @@ namespace Rubberduck.CodeTools
             var declarations = _state.AllUserDeclarations
                 .Where(d => !d.DeclarationType.HasFlag(DeclarationType.Project) && !string.IsNullOrEmpty(d.IdentifierName) && d.DeclarationType != DeclarationType.LineLabel)
                 .ToList();
+            if (declarations.Count == 0)
+            {
+                _state.OnParseRequested(this);
+                MessageBox.Show("The project is being parsed. Search again when Rubberduck is ready.", "Rubberduck - Search Symbols");
+                return;
+            }
             using (var form = new SymbolSearchForm(declarations))
             {
                 if (form.ShowDialog() == DialogResult.OK && form.Selected is Declaration selected)
@@ -255,16 +282,27 @@ namespace Rubberduck.CodeTools
                 }
                 _menu.Items.Add(parent);
             }
-            _menu.Show(Cursor.Position);
+            // After the toolbar or menu handled the click; otherwise the menu closes with it.
+            var position = Cursor.Position;
+            Later(() => _menu.Show(position));
+        }
+
+        private static void Later(Action action)
+        {
+            var timer = new Timer { Interval = 100 };
+            timer.Tick += (s, e) =>
+            {
+                timer.Dispose();
+                action();
+            };
+            timer.Start();
         }
 
         private void Run(CodeTool tool)
         {
             // After the menu closed: tools may show dialogs or change the code.
-            var timer = new Timer { Interval = 50 };
-            timer.Tick += (s, e) =>
+            Later(() =>
             {
-                timer.Dispose();
                 try
                 {
                     tool.Run();
@@ -274,8 +312,7 @@ namespace Rubberduck.CodeTools
                     Logger.Error(exception, $"The tool '{tool.Title}' failed.");
                     MessageBox.Show((exception.InnerException ?? exception).Message, "Rubberduck - " + tool.Title, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
-            };
-            timer.Start();
+            });
         }
     }
 
