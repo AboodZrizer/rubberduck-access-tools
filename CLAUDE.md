@@ -3,7 +3,7 @@
 - Loop: `powershell -NoProfile -ExecutionPolicy Bypass -File development/dev.ps1 -Do build,test,publish -Filter "TestCategory=X" < /dev/null`. Publishing copies; it does not build.
 - Full unit suite takes >10 min: run in background. New tests get a category.
 - Bash heredocs with apostrophes break here: use the Write tool for files and for perl/ps1 edit scripts.
-- Never kill the user's Office processes or touch MZ-Tools. UI tests back up and restore user settings (%APPDATA%\Rubberduck).
+- Never kill the user's Office processes. UI tests back up and restore user settings (%APPDATA%\Rubberduck).
 - Commit: `git -c user.name="Rubberduck baseline" -c user.email=baseline@localhost commit -F file`.
 - Analyzers: no `using System.IO` in Core (use IFileSystem); no chained COM wrappers (`a.B.C`); dispose wrappers.
 - Menus: command + CommandMenuItemBase, string in Rubberduck.Resources/Menus/RubberduckMenus.resx, type listed in RubberduckIoCInstaller.

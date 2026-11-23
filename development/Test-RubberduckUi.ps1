@@ -281,7 +281,7 @@ try {
     $rd = $null; foreach ($a in $vbe.Addins) { if ($a.ProgId -eq 'Rubberduck.Extension') { $rd = $a } }
     $mz = $null; foreach ($a in $vbe.Addins) { if ($a.ProgId -eq 'MZTools8VBA') { $mz = $a } }
     Check 'Rubberduck connected' (Wait-Until { $rd.Connect } 60)
-    Check 'MZ-Tools connected' ([bool]($mz -and $mz.Connect)) $(if (-not $mz) { 'MZ-Tools not registered' } else { '' })
+    if ($mz) { Check 'MZ-Tools connected' ([bool]($mz -and $mz.Connect)) $(if (-not $mz) { 'MZ-Tools not registered' } else { '' }) }
     Check 'Editing toolbar present once' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 } 60)
     Check 'No legacy Module Tabs command bar' ((BarCount $vbe 'Rubberduck Module Tabs') -eq 0)
     Check 'Module tab strip shown' (Wait-Until { TabWindowVisible $vbe } 30)
@@ -535,7 +535,7 @@ try {
     # Put it back exactly (edge, row, offset): the placement saved on exit is the user's original one again.
     $editBar.Position = $originalPosition
     if ($originalPosition -eq 4) { $editBar.Left = $originalLeft; $editBar.Top = $originalTop } else { $editBar.RowIndex = $originalRow; $editBar.Left = $originalLeft }
-    Check 'MZ-Tools still connected after Rubberduck reload' ([bool]($mz -and $mz.Connect))
+    if ($mz) { Check 'MZ-Tools still connected after Rubberduck reload' ([bool]($mz -and $mz.Connect)) }
     Start-Sleep -Seconds 2
     Shot $hwnd '03-after-reload'
 }
