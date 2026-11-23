@@ -13,6 +13,7 @@ using NLog;
 using Rubberduck.CodeAnalysis.Inspections.Attributes;
 using Rubberduck.CodeAnalysis.Settings;
 using Rubberduck.Parsing.VBA;
+using Rubberduck.Parsing.VBA.ReferenceManagement;
 using Rubberduck.Parsing.VBA.Parsing;
 using Rubberduck.Resources;
 using Rubberduck.SettingsProvider;
@@ -25,9 +26,14 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
         private const int _maxDegreeOfInspectionParallelism = -1;
         private readonly IConfigurationService<CodeInspectionSettings> _configService;
         private readonly List<IInspection> _inspections;
+        private readonly IncrementalInspectionCache _incremental;
 
-        public Inspector(IConfigurationService<CodeInspectionSettings> configService, IInspectionProvider inspectionProvider)
+        /// <summary>Modules inspected by the incremental inspections in the last run; null if it was a full run.</summary>
+        internal IReadOnlyCollection<QualifiedModuleName> LastIncrementalModules { get; private set; }
+
+        public Inspector(IConfigurationService<CodeInspectionSettings> configService, IInspectionProvider inspectionProvider, IModuleToModuleReferenceManager moduleReferences = null)
         {
+            _incremental = new IncrementalInspectionCache(moduleReferences);
             _inspections = inspectionProvider.Inspections.ToList();
 
             _configService = configService;
@@ -38,6 +44,7 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
         {
             var config = _configService.Read();
             UpdateInspectionSeverity(config);
+            _incremental.Clear();
         }
 
         private void UpdateInspectionSeverity(CodeInspectionSettings config)
@@ -60,6 +67,7 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
             if (state == null || !state.AllUserDeclarations.Any())
             {
                 // e.g. after the last project was closed: release what the listeners collected in the previous run.
+                _incremental.Clear();
                 ClearParseTreeListeners();
                 return new IInspectionResult[] { };
             }
@@ -84,13 +92,16 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
                 listener.ClearContexts();
             }
 
+            var affected = _incremental.AffectedModules(state);
+            LastIncrementalModules = affected;
+
             // Prepare ParseTreeWalker based inspections
             var passes = Enum.GetValues(typeof(CodeKind)).Cast<CodeKind>();
             foreach (var parsePass in passes)
             {
                 try
                 {
-                    WalkTrees(config, state, parseTreeInspections.Where(i => i.TargetKindOfCode == parsePass), parsePass);
+                    WalkTrees(config, state, parseTreeInspections.Where(i => i.TargetKindOfCode == parsePass), parsePass, affected);
                 }
                 catch (Exception e)
                 {
@@ -108,7 +119,8 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
 
             try
             {
-                await Task.Run(() => RunInspectionsInParallel(inspectionsToRun, allIssues, token));
+                await Task.Run(() => RunInspectionsInParallel(inspectionsToRun, allIssues, affected, token));
+                _incremental.Complete(state);
             }
             catch (AggregateException exception)
             {
@@ -177,8 +189,8 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
             return requiredHost == null || requiredHost.HostNames.Contains(Path.GetFileName(Application.ExecutablePath).ToUpper());
         }
 
-        private static void RunInspectionsInParallel(IEnumerable<IInspection> inspectionsToRun,
-            ConcurrentQueue<IInspectionResult> allIssues, CancellationToken token)
+        private void RunInspectionsInParallel(IEnumerable<IInspection> inspectionsToRun,
+            ConcurrentQueue<IInspectionResult> allIssues, IReadOnlyCollection<QualifiedModuleName> affected, CancellationToken token)
         {
             var options = new ParallelOptions
             {
@@ -188,15 +200,15 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
 
             Parallel.ForEach(inspectionsToRun,
                 options,
-                inspection => RunInspection(inspection, allIssues, token)
+                inspection => RunInspection(inspection, allIssues, affected, token)
             );
         }
 
-        private static void RunInspection(IInspection inspection, ConcurrentQueue<IInspectionResult> allIssues, CancellationToken token)
+        private void RunInspection(IInspection inspection, ConcurrentQueue<IInspectionResult> allIssues, IReadOnlyCollection<QualifiedModuleName> affected, CancellationToken token)
         {
             try
             {
-                var inspectionResults = inspection.GetInspectionResults(token);
+                var inspectionResults = _incremental.Results(inspection, affected, token);
 
                 token.ThrowIfCancellationRequested();
 
@@ -211,18 +223,21 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
             }
             catch (Exception e)
             {
+                _incremental.Forget(inspection); // incomplete results must not be reused
                 LogManager.GetCurrentClassLogger().Warn(e);
             }
         }
 
-        private void WalkTrees(CodeInspectionSettings settings, RubberduckParserState state, IEnumerable<IParseTreeInspection> inspections, CodeKind codeKind)
+        private void WalkTrees(CodeInspectionSettings settings, RubberduckParserState state, IEnumerable<IParseTreeInspection> inspections, CodeKind codeKind, IReadOnlyCollection<QualifiedModuleName> affected)
         {
-            var listeners = inspections
+            var active = inspections
                 .Where(i => i.Severity != CodeInspectionSeverity.DoNotShow
                     && i.TargetKindOfCode == codeKind
                     && !IsDisabled(settings, i))
-                .Select(inspection => inspection.Listener)
                 .ToList();
+            var listeners = active.Select(inspection => inspection.Listener).ToList();
+            // The results of incremental inspections are kept for unaffected modules, so their trees are only walked for the others.
+            var otherListeners = affected == null ? listeners : active.Where(inspection => !_incremental.HasResults(inspection)).Select(inspection => inspection.Listener).ToList();
 
             if (!listeners.Any())
             {
@@ -244,12 +259,17 @@ namespace Rubberduck.CodeAnalysis.Inspections.Logistics
 
             foreach (var componentTreePair in trees)
             {
-                foreach (var listener in listeners)
+                var moduleListeners = affected == null || affected.Contains(componentTreePair.Key) ? listeners : otherListeners;
+                if (moduleListeners.Count == 0)
+                {
+                    continue;
+                }
+                foreach (var listener in moduleListeners)
                 {
                     listener.CurrentModuleName = componentTreePair.Key;
                 }
 
-                ParseTreeWalker.Default.Walk(new CombinedParseTreeListener(listeners), componentTreePair.Value);
+                ParseTreeWalker.Default.Walk(new CombinedParseTreeListener(moduleListeners), componentTreePair.Value);
             }
         }
 

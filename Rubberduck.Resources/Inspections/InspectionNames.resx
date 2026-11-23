@@ -478,4 +478,34 @@
   <data name="PublicImplementationShouldBePrivateInspection" xml:space="preserve">
     <value>Implementations of interfaces and event handlers should be Private</value>
   </data>
+  <data name="DomainAggregateInLoopInspection" xml:space="preserve">
+    <value>Domain function in a loop</value>
+  </data>
+  <data name="ExecuteWithoutFailOnErrorInspection" xml:space="preserve">
+    <value>Execute without dbFailOnError</value>
+  </data>
+  <data name="NamingConventionInspection" xml:space="preserve">
+    <value>Name does not follow the naming rules</value>
+  </data>
+  <data name="NestingTooDeepInspection" xml:space="preserve">
+    <value>Nesting is too deep</value>
+  </data>
+  <data name="ProcedureTooComplexInspection" xml:space="preserve">
+    <value>Procedure is too complex</value>
+  </data>
+  <data name="ProcedureTooLongInspection" xml:space="preserve">
+    <value>Procedure is too long</value>
+  </data>
+  <data name="RecordsetLoopWithoutMoveNextInspection" xml:space="preserve">
+    <value>Recordset loop without MoveNext</value>
+  </data>
+  <data name="RecordsetNotClosedInspection" xml:space="preserve">
+    <value>Recordset is not closed</value>
+  </data>
+  <data name="RepeatedCurrentDbInspection" xml:space="preserve">
+    <value>Repeated calls to CurrentDb</value>
+  </data>
+  <data name="SqlConcatenationInspection" xml:space="preserve">
+    <value>SQL built from text and values</value>
+  </data>
 </root>

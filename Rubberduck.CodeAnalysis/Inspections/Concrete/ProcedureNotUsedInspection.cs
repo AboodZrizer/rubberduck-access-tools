@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Rubberduck.CodeAnalysis.Inspections.Abstract;
+using Rubberduck.CodeAnalysis.Settings;
 using Rubberduck.CodeAnalysis.Inspections.Extensions;
 using Rubberduck.Parsing.Annotations;
 using Rubberduck.Parsing.Annotations.Concrete;
@@ -147,6 +148,8 @@ namespace Rubberduck.CodeAnalysis.Inspections.Concrete
                         && member.IsInterfaceImplementation)
                    && !declaration.Annotations
                        .Any(pta => pta.Annotation is ITestAnnotation) 
+                   && !HostReferencedProcedures.Contains(declaration.ProjectId, declaration.IdentifierName)
+                   && !IsAccessEventProcedure(declaration)
                    && !IsDocumentEventHandler(declaration)
                    && !IsEntryPoint(declaration)
                    && !IsPublicInExposedClass(declaration);
@@ -181,6 +184,19 @@ namespace Rubberduck.CodeAnalysis.Inspections.Concrete
             var parent = Declaration.GetModuleParent(procedure);
             return parent != null 
                    && parent.DeclarationType.HasFlag(DeclarationType.ClassModule);
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex AccessEvent = new System.Text.RegularExpressions.Regex(
+            "_(Click|DblClick|MouseDown|MouseUp|MouseMove|MouseWheel|KeyDown|KeyUp|KeyPress|Enter|Exit|GotFocus|LostFocus|BeforeUpdate|AfterUpdate|Change|NotInList|Updated|Dirty|Undo|Load|Open|Close|Unload|Resize|Activate|Deactivate|Current|BeforeInsert|AfterInsert|Delete|BeforeDelConfirm|AfterDelConfirm|Error|Filter|ApplyFilter|Timer|NoData|Page|Format|Print|Retreat)$",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>Access calls the event procedures of a form or report module by name; their controls are not visible to the parser.</summary>
+        private static bool IsAccessEventProcedure(Declaration declaration)
+        {
+            var module = Declaration.GetModuleParent(declaration)?.IdentifierName;
+            return module != null && declaration.Accessibility == Accessibility.Private
+                   && (module.StartsWith("Form_") || module.StartsWith("Report_"))
+                   && AccessEvent.IsMatch(declaration.IdentifierName);
         }
 
         private static bool IsDocumentEventHandler(Declaration declaration)

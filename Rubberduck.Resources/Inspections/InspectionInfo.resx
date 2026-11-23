@@ -478,4 +478,34 @@ If the parameter can be null, ignore this inspection result; passing a null valu
   <data name="PublicImplementationShouldBePrivateInspection" xml:space="preserve">
     <value>The default (Public) interface of a class module should not expose the implementation of other interfaces or event handler procedures.</value>
   </data>
+  <data name="DomainAggregateInLoopInspection" xml:space="preserve">
+    <value>DLookup, DCount, DSum and the other domain functions run a query each time they are called. In a loop this means one query per iteration; a joined recordset or a single aggregate query does the same work once.</value>
+  </data>
+  <data name="ExecuteWithoutFailOnErrorInspection" xml:space="preserve">
+    <value>Without dbFailOnError, a DAO action query silently skips rows that fail (key violations, locks, conversions): no error is raised and the code continues as if everything was written.</value>
+  </data>
+  <data name="NamingConventionInspection" xml:space="preserve">
+    <value>The name does not satisfy one of the naming rules set in the inspection options.</value>
+  </data>
+  <data name="NestingTooDeepInspection" xml:space="preserve">
+    <value>Deeply nested blocks are hard to follow. Guard clauses and extracted procedures keep the code flat. The limit is set in the inspection options.</value>
+  </data>
+  <data name="ProcedureTooComplexInspection" xml:space="preserve">
+    <value>A procedure with many decision points is hard to understand and to test. The limit is set in the inspection options.</value>
+  </data>
+  <data name="ProcedureTooLongInspection" xml:space="preserve">
+    <value>A long procedure usually does several things and is hard to understand and to test. The limit is set in the inspection options.</value>
+  </data>
+  <data name="RecordsetLoopWithoutMoveNextInspection" xml:space="preserve">
+    <value>A loop that runs until the end of a recordset but never moves to another record never ends.</value>
+  </data>
+  <data name="RecordsetNotClosedInspection" xml:space="preserve">
+    <value>A recordset opened in a procedure should be closed there: it holds locks and resources, and code that relies on it being released when it goes out of scope is hard to follow. This is a heuristic: recordsets returned or passed to other procedures are not reported.</value>
+  </data>
+  <data name="RepeatedCurrentDbInspection" xml:space="preserve">
+    <value>Every call of CurrentDb creates a new Database object and refreshes its collections. Calling it several times in a procedure, or in a loop, is slow, and RecordsAffected or an open transaction of one object is not visible through the next. Use a variable.</value>
+  </data>
+  <data name="SqlConcatenationInspection" xml:space="preserve">
+    <value>A value concatenated into SQL text breaks the statement when it contains a quote, depends on regional formats, and lets a user inject SQL. Use query parameters. This is a heuristic: numeric variables, conversions and constants are considered safe.</value>
+  </data>
 </root>

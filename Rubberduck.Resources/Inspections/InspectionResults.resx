@@ -560,4 +560,34 @@ In memoriam, 1972-2018</value>
     <value>Member '{0}' should be Private</value>
     <comment>{0} Member Identifier</comment>
   </data>
+  <data name="DomainAggregateInLoopInspection" xml:space="preserve">
+    <value>'{0}' runs a query in every iteration of the loop.</value>
+  </data>
+  <data name="ExecuteWithoutFailOnErrorInspection" xml:space="preserve">
+    <value>'{0}' does not use dbFailOnError.</value>
+  </data>
+  <data name="NamingConventionInspection" xml:space="preserve">
+    <value>'{0}' should have {1}.</value>
+  </data>
+  <data name="NestingTooDeepInspection" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="ProcedureTooComplexInspection" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="ProcedureTooLongInspection" xml:space="preserve">
+    <value>{0}</value>
+  </data>
+  <data name="RecordsetLoopWithoutMoveNextInspection" xml:space="preserve">
+    <value>The loop on '{0}' never moves to another record.</value>
+  </data>
+  <data name="RecordsetNotClosedInspection" xml:space="preserve">
+    <value>Recordset '{0}' is opened but never closed.</value>
+  </data>
+  <data name="RepeatedCurrentDbInspection" xml:space="preserve">
+    <value>'{0}' is called repeatedly; use one Database variable.</value>
+  </data>
+  <data name="SqlConcatenationInspection" xml:space="preserve">
+    <value>'{0}' is concatenated into SQL; use a parameter.</value>
+  </data>
 </root>
