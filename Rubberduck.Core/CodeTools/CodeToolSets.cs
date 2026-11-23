@@ -294,7 +294,7 @@ namespace Rubberduck.CodeTools
         }
     }
 
-    internal sealed class EditingToolSet : ICodeToolSet
+    public sealed class EditingToolSet : ICodeToolSet
     {
         private readonly IVBE _vbe;
         private readonly IFileSystem _files;
@@ -348,6 +348,10 @@ namespace Rubberduck.CodeTools
             {
                 yield return new CodeTool("Snippets", title, () => InsertSnippet(_files.File.ReadAllText(path)));
             }
+            foreach (var standard in Snippets.Standard)
+            {
+                yield return new CodeTool("Snippets", $"Built-in: {standard.Key} (Tab)", () => InsertSnippet(standard.Value));
+            }
             yield return new CodeTool("Snippets", "Save Selection as Snippet...", SaveSnippet);
             yield return new CodeTool("Snippets", "New Snippet...", () => EditSnippet("Dim ${name:value} As String\r\n$CURSOR$", string.Empty));
             yield return new CodeTool("Snippets", "Edit Snippet...", ChooseSnippet);
@@ -389,6 +393,26 @@ namespace Rubberduck.CodeTools
             return folders.Where(folder => folder.Path.Length > 0 && _files.Directory.Exists(folder.Path))
                 .SelectMany(folder => _files.Directory.GetFiles(folder.Path, "*.snippet").OrderBy(file => file)
                     .Select(file => (folder.Prefix + _files.Path.GetFileNameWithoutExtension(file), file)));
+        }
+
+        /// <summary>The snippet for a shortcut: its $SHORTCUT line, or its file name; null if there is none.</summary>
+        internal string ByShortcut(string word)
+        {
+            var files = SnippetFiles().Select(file => (file.Title, Text: _files.File.ReadAllText(file.Path))).ToList();
+            var match = files.FirstOrDefault(file => string.Equals(Snippets.Shortcut(file.Text), word, StringComparison.OrdinalIgnoreCase)).Text
+                ?? files.FirstOrDefault(file => string.Equals(file.Title.Replace("Team: ", string.Empty), word, StringComparison.OrdinalIgnoreCase)).Text;
+            return match ?? (Snippets.Standard.TryGetValue(word, out var standard) ? standard : null);
+        }
+
+        internal IReadOnlyDictionary<string, string> SnippetValues(QualifiedModuleName module, IReadOnlyList<string> lines, int line)
+        {
+            var values = new Dictionary<string, string>
+            {
+                ["user"] = Environment.UserName, ["module"] = module.ComponentName, ["project"] = module.ProjectName,
+                ["procedure"] = VbaCode.ProcedureAt(lines, line)?.Name ?? string.Empty
+            };
+            TemplateWords.AddTime(values, DateTime.Now);
+            return values;
         }
 
         private void InsertSnippet(string snippet)

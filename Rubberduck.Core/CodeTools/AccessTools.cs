@@ -169,6 +169,55 @@ namespace Rubberduck.CodeTools
             return schema;
         }
 
+        /// <summary>Reads an open form or report directly: exporting it could ask to save the user's changes.</summary>
+        private T Read<T>(int type, string name, Func<ComScope, object, T> open, Func<string, T> closed)
+        {
+            using (var com = new ComScope())
+            {
+                var item = com.Get(com.Get(com.Get(Application, "CurrentProject"), type == 2 ? "AllForms" : "AllReports"), "Item", name);
+                if (Convert.ToBoolean(com.Get(item, "IsLoaded")))
+                {
+                    return open(com, com.Get(com.Get(Application, type == 2 ? "Forms" : "Reports"), "Item", name));
+                }
+            }
+            return closed(ObjectText(type, name));
+        }
+
+        public IReadOnlyList<string> ControlNames(int type, string name) => Read(type, name,
+            (com, form) => com.Items(com.Get(form, "Controls")).Select(control => com.Text(control, "Name")).OrderBy(n => n).ToList(), text => AccessObjectText.ControlNames(text).ToList());
+
+        public string RecordSource(int type, string name) => Read(type, name, (com, form) => com.Text(form, "RecordSource"), AccessObjectText.RecordSource);
+
+        private static bool IsUserObject(string name) => !name.StartsWith("MSys", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("~");
+
+        private IReadOnlyList<string> Names(string collection)
+        {
+            using (var com = new ComScope())
+            {
+                var data = com.Get(Application, "CurrentData");
+                return com.Items(com.Get(data, collection)).Select(item => com.Text(item, "Name")).Where(IsUserObject).OrderBy(name => name).ToList();
+            }
+        }
+
+        public IReadOnlyList<string> TableNames() => Names("AllTables");
+        public IReadOnlyList<string> QueryNames() => Names("AllQueries");
+
+        /// <summary>Fields of a table or query. Pass-through queries are left out: reading their fields would run them.</summary>
+        public IReadOnlyList<string> FieldNames(string source)
+        {
+            using (var com = new ComScope())
+            {
+                var db = com.Call(Application, "CurrentDb");
+                var isTable = TableNames().Contains(source, StringComparer.OrdinalIgnoreCase);
+                var definition = com.Get(com.Get(db, isTable ? "TableDefs" : "QueryDefs"), "Item", source);
+                if (!isTable && !string.IsNullOrEmpty(com.Text(definition, "Connect")))
+                {
+                    return new string[0];
+                }
+                return com.Items(com.Get(definition, "Fields")).Select(field => com.Text(field, "Name")).ToList();
+            }
+        }
+
         public IReadOnlyList<(int Value, string Text)> LookupRows(DbTable table)
         {
             var key = table.Fields.FirstOrDefault(f => f.Type == 2 || f.Type == 3 || f.Type == 4) ?? throw new InvalidOperationException("The table has no whole-number field.");
@@ -503,7 +552,7 @@ namespace Rubberduck.CodeTools
                 return;
             }
             var owner = owners.First(item => item.Title == chosen[0]);
-            var controls = AccessObjectText.ControlNames(_access.ObjectText(owner.Type, owner.Name));
+            var controls = _access.ControlNames(owner.Type, owner.Name);
             if (controls.Count == 0)
             {
                 throw new InvalidOperationException(owner.Title + " has no controls.");

@@ -156,4 +156,19 @@
   <data name="MaxConcatLines" xml:space="preserve">
     <value>Maximum _Lines</value>
   </data>
+  <data name="CompleteAccessNames" xml:space="preserve">
+    <value>List Access names in strings and after ! (Ctrl+Space shows it any time)</value>
+  </data>
+  <data name="CompleteBlocks" xml:space="preserve">
+    <value>Enter adds the end of a block (End If, Next, Loop, ...)</value>
+  </data>
+  <data name="CompleteSnippets" xml:space="preserve">
+    <value>Tab expands a snippet shortcut and moves between its values</value>
+  </data>
+  <data name="Completion" xml:space="preserve">
+    <value>Code completion</value>
+  </data>
+  <data name="ContinueComments" xml:space="preserve">
+    <value>Enter continues a comment</value>
+  </data>
 </root>

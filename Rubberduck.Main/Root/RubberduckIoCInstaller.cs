@@ -120,6 +120,8 @@ namespace Rubberduck.Root
             container.Register(Component.For<ISelectionService, ISelectionProvider>()
                 .ImplementedBy<SelectionService>()
                 .LifestyleSingleton());
+            container.Register(Component.For<CodeCompletionController>()
+                .LifestyleSingleton());
             container.Register(Component.For<AutoCompleteService>()
                 .LifestyleSingleton());
             container.Register(Component.For<IOperatingSystem>()

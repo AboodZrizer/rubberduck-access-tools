@@ -17,6 +17,13 @@ namespace Rubberduck.UI.Settings
                 ExportSettings(new Rubberduck.Settings.AutoCompleteSettings
                 {
                     IsEnabled = IsEnabled,
+                    Completion = new Rubberduck.Settings.AutoCompleteSettings.CompletionSettings
+                    {
+                        Blocks = CompleteBlocks,
+                        Snippets = CompleteSnippets,
+                        Comments = ContinueComments,
+                        AccessNames = CompleteAccessNames,
+                    },
                     BlockCompletion = new Rubberduck.Settings.AutoCompleteSettings.BlockCompletionSettings
                     {
                         CompleteOnEnter = CompleteBlockOnEnter,
@@ -58,6 +65,10 @@ namespace Rubberduck.UI.Settings
         public void UpdateConfig(Configuration config)
         {
             config.UserSettings.AutoCompleteSettings.IsEnabled = IsEnabled;
+            config.UserSettings.AutoCompleteSettings.Completion.Blocks = CompleteBlocks;
+            config.UserSettings.AutoCompleteSettings.Completion.Snippets = CompleteSnippets;
+            config.UserSettings.AutoCompleteSettings.Completion.Comments = ContinueComments;
+            config.UserSettings.AutoCompleteSettings.Completion.AccessNames = CompleteAccessNames;
 
             config.UserSettings.AutoCompleteSettings.SelfClosingPairs.IsEnabled = EnableSelfClosingPairs;
 
@@ -73,6 +84,10 @@ namespace Rubberduck.UI.Settings
         protected override void TransferSettingsToView(Rubberduck.Settings.AutoCompleteSettings toLoad)
         {
             IsEnabled = toLoad.IsEnabled;
+            CompleteBlocks = toLoad.Completion.Blocks;
+            CompleteSnippets = toLoad.Completion.Snippets;
+            ContinueComments = toLoad.Completion.Comments;
+            CompleteAccessNames = toLoad.Completion.AccessNames;
 
             EnableSelfClosingPairs = toLoad.SelfClosingPairs.IsEnabled;
 
@@ -83,6 +98,62 @@ namespace Rubberduck.UI.Settings
             EnableBlockCompletion = toLoad.BlockCompletion.IsEnabled;
             CompleteBlockOnTab = toLoad.BlockCompletion.CompleteOnTab;
             CompleteBlockOnEnter = toLoad.BlockCompletion.CompleteOnEnter;
+        }
+
+        private bool _completeBlocks;
+        public bool CompleteBlocks
+        {
+            get => _completeBlocks;
+            set
+            {
+                if (_completeBlocks != value)
+                {
+                    _completeBlocks = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        private bool _completeSnippets;
+        public bool CompleteSnippets
+        {
+            get => _completeSnippets;
+            set
+            {
+                if (_completeSnippets != value)
+                {
+                    _completeSnippets = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        private bool _continueComments;
+        public bool ContinueComments
+        {
+            get => _continueComments;
+            set
+            {
+                if (_continueComments != value)
+                {
+                    _continueComments = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        private bool _completeAccessNames;
+        public bool CompleteAccessNames
+        {
+            get => _completeAccessNames;
+            set
+            {
+                if (_completeAccessNames != value)
+                {
+                    _completeAccessNames = value;
+                    OnPropertyChanged();
+                }
+            }
         }
 
         private bool _isEnabled;

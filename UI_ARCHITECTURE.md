@@ -103,3 +103,12 @@ rename: `development/Test-AccessTools.ps1`.
 
 `Rubberduck.Worker.exe` runs external database reads (always rolled back) and duplicate detection. The add-in creates a
 random-named pipe for the current user only and accepts only the process it started. Connection strings are neither stored nor logged.
+
+## Code completion
+
+`BlockCompletionHandler` and `CommentContinuationHandler` are ordinary auto-complete handlers. `CodeCompletionController` adds Tab
+snippets and the list of Access names. It uses a WH_KEYBOARD hook on the VBE thread (Tab, Esc and the arrows have to be seen before
+the VBE), changes code only after the hook returned, and shows `CompletionPopup`, which never takes the focus. `NameRequest` (pure,
+tested) decides from the text what fits; `AccessNames` reads the names and keeps them 60 seconds. Open forms are read directly,
+never exported (that could ask to save). Settings: `AutoCompleteSettings.Completion`, on by default.
+Live test: `development/Test-Completion.ps1`. It must not tap Alt while the VBE is in front: that opens the menu bar.

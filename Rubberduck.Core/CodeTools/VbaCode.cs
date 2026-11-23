@@ -261,6 +261,27 @@ namespace Rubberduck.CodeTools
     public static class Snippets
     {
         public const string Cursor = "$CURSOR$";
+        private static readonly Regex ShortcutLine = new Regex(@"\A\s*\$SHORTCUT:(\w+)\$[ \t]*(?:\r\n|\r|\n|\z)", RegexOptions.IgnoreCase);
+
+        /// <summary>The word that expands the snippet with Tab, or null.</summary>
+        public static string Shortcut(string snippet) => ShortcutLine.Match(snippet) is Match match && match.Success ? match.Groups[1].Value : null;
+
+        /// <summary>The snippet without its shortcut line.</summary>
+        public static string Body(string snippet) => ShortcutLine.Replace(snippet, string.Empty);
+
+        /// <summary>Always there; a file with the same shortcut takes precedence.</summary>
+        public static readonly IReadOnlyDictionary<string, string> Standard = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["rsloop"] = "Dim rs As DAO.Recordset\r\nSet rs = CurrentDb.OpenRecordset(\"${table:TableName}\", dbOpenSnapshot)\r\nDo Until rs.EOF\r\n    $CURSOR$\r\n    rs.MoveNext\r\nLoop\r\nrs.Close",
+            ["fori"] = "For ${i:i} = ${first:1} To ${last:10}\r\n    $CURSOR$\r\nNext ${i}",
+            ["fore"] = "For Each ${item:item} In ${items:items}\r\n    $CURSOR$\r\nNext ${item}",
+            ["ife"] = "If ${condition:condition} Then\r\n    $CURSOR$\r\nElse\r\n\r\nEnd If",
+            ["sel"] = "Select Case ${value:value}\r\n    Case ${case:1}\r\n        $CURSOR$\r\n    Case Else\r\n\r\nEnd Select",
+            ["msgq"] = "If MsgBox(\"${question:Continue?}\", vbQuestion + vbYesNo) = vbYes Then\r\n    $CURSOR$\r\nEnd If",
+            ["exec"] = "Dim db As DAO.Database\r\nSet db = CurrentDb\r\ndb.Execute \"${sql:SQL}\", dbFailOnError",
+            ["dlk"] = "${variable:result} = Nz(DLookup(\"${field:FieldName}\", \"${table:TableName}\", \"${where:ID = 1}\"), 0)"
+        };
+
         private static readonly string[] BuiltIn = { "module", "procedure", "project", "user", "date", "time", "year" };
 
         public static IReadOnlyList<(string Name, string Default)> Parameters(string snippet) =>
@@ -273,7 +294,7 @@ namespace Rubberduck.CodeTools
         /// <summary>The text to insert, indented like the target line, and the caret position in it (0-based; line -1: none).</summary>
         public static (string[] Lines, int Line, int Column) Expand(string snippet, IReadOnlyDictionary<string, string> values, string indent)
         {
-            var lines = VbaCode.Split(VbaCode.Fill(snippet, values)).Select(line => line.Length == 0 ? line : indent + line).ToArray();
+            var lines = VbaCode.Split(VbaCode.Fill(Body(snippet), values)).Select(line => line.Length == 0 ? line : indent + line).ToArray();
             for (var i = 0; i < lines.Length; i++)
             {
                 var at = lines[i].IndexOf(Cursor, StringComparison.Ordinal);

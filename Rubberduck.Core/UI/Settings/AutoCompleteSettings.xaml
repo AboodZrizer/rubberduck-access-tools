@@ -59,6 +59,26 @@
                           Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=EnableAutocompleteLabel}" />
 
                 <Label Margin="10" 
+                       Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=Completion}"
+                       FontWeight="Bold" />
+                <CheckBox Margin="15,0,15,0" 
+                          IsEnabled="{Binding IsEnabled}"
+                          IsChecked="{Binding CompleteBlocks}" 
+                          Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=CompleteBlocks}" />
+                <CheckBox Margin="15,0,15,0" 
+                          IsEnabled="{Binding IsEnabled}"
+                          IsChecked="{Binding CompleteSnippets}" 
+                          Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=CompleteSnippets}" />
+                <CheckBox Margin="15,0,15,0" 
+                          IsEnabled="{Binding IsEnabled}"
+                          IsChecked="{Binding ContinueComments}" 
+                          Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=ContinueComments}" />
+                <CheckBox Margin="15,0,15,0" 
+                          IsEnabled="{Binding IsEnabled}"
+                          IsChecked="{Binding CompleteAccessNames}" 
+                          Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=CompleteAccessNames}" />
+
+                <Label Margin="10" 
                        Content="{Resx ResxName=Rubberduck.Resources.Settings.AutoCompletesPage, Key=SelfClosingPairs}"
                        FontWeight="Bold" />
                 <CheckBox Margin="15,0,15,0" 

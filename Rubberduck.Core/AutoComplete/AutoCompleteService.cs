@@ -18,14 +18,16 @@ namespace Rubberduck.AutoComplete
 
         private readonly IConfigurationService<Configuration> _configService;
         private readonly IEnumerable<AutoCompleteHandlerBase> _handlers;
+        private readonly CodeCompletionController _completion;
 
         private AutoCompleteSettings _settings;
         private bool _popupShown;
         private bool _enabled;
         private bool _initialized;
 
-        public AutoCompleteService(IConfigurationService<Configuration> configService, IEnumerable<AutoCompleteHandlerBase> handlers)
+        public AutoCompleteService(IConfigurationService<Configuration> configService, IEnumerable<AutoCompleteHandlerBase> handlers, CodeCompletionController completion = null)
         {
+            _completion = completion;
             _configService = configService;
             _configService.SettingsChanged += ConfigServiceSettingsChanged;
 
@@ -101,6 +103,7 @@ namespace Rubberduck.AutoComplete
             {
                 Disable();
             }
+            _completion?.Apply(_settings);
             _initialized = true;
         }
 
@@ -184,6 +187,7 @@ namespace Rubberduck.AutoComplete
             }
             _isDisposed = true;
 
+            _completion?.Dispose();
             Disable();
             if (_configService != null)
             {

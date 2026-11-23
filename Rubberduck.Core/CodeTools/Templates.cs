@@ -59,6 +59,7 @@ namespace Rubberduck.CodeTools
         {
             new TemplateWord("${name:default}", "Your own value: asked for when the snippet is inserted. Change 'name' and 'default'"),
             new TemplateWord(Snippets.Cursor, "Where the caret goes after inserting"),
+            new TemplateWord("$SHORTCUT:name$", "As the first line: typing 'name' and Tab in the code inserts the snippet"),
             Word("procedure", "Name of the current procedure"), Word("module", "Name of the module"), Word("project", "Name of the VBA project"), Word("user", "Your Windows user name")
         }.Concat(Time).ToList();
 

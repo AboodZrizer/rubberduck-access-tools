@@ -8,6 +8,7 @@ public static class UiInput {
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
   [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  public static IntPtr Front() { return GetForegroundWindow(); }
   public static bool Foreground(IntPtr h) {
     ShowWindow(h, 9);
     keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero);   // ALT tap lifts the foreground lock

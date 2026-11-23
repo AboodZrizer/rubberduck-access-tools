@@ -224,7 +224,7 @@ namespace Rubberduck.CodeTools
                         if (token.Value == "(") depth++;
                         if (token.Value == ")" && --depth < 0) { done = true; break; }
                         // The end of the argument of a call such as db.Execute "...", dbFailOnError
-                        if (depth == 0 && !assignment.Success && token.Value.TrimStart().StartsWith(",")) { done = true; break; }
+                        if (depth == 0 && token.Value.TrimStart().StartsWith(",")) { done = true; break; }
                         expression.Append(token.Value);
                     }
                 }

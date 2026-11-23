@@ -50,6 +50,7 @@ namespace Rubberduck.Settings
             SmartConcat = new SmartConcatSettings();
             SelfClosingPairs = new SelfClosingPairSettings();
             BlockCompletion = new BlockCompletionSettings();
+            Completion = new CompletionSettings();
         }
 
         [XmlAttribute]
@@ -60,6 +61,28 @@ namespace Rubberduck.Settings
         public SelfClosingPairSettings SelfClosingPairs { get; set; }
 
         public BlockCompletionSettings BlockCompletion { get; set; }
+
+        public CompletionSettings Completion { get; set; }
+
+        /// <summary>On unless turned off: settings files of earlier versions do not have this element.</summary>
+        public class CompletionSettings : IEquatable<CompletionSettings>
+        {
+            [XmlAttribute]
+            public bool Blocks { get; set; } = true;
+            [XmlAttribute]
+            public bool Snippets { get; set; } = true;
+            [XmlAttribute]
+            public bool Comments { get; set; } = true;
+            [XmlAttribute]
+            public bool AccessNames { get; set; } = true;
+
+            public bool Equals(CompletionSettings other)
+                => other != null &&
+                   other.Blocks == Blocks &&
+                   other.Snippets == Snippets &&
+                   other.Comments == Comments &&
+                   other.AccessNames == AccessNames;
+        }
 
         public class SmartConcatSettings : IEquatable<SmartConcatSettings>
         {
@@ -124,6 +147,7 @@ namespace Rubberduck.Settings
             => other != null &&
                other.IsEnabled == IsEnabled &&
                other.BlockCompletion.Equals(BlockCompletion) &&
+               other.Completion.Equals(Completion) &&
                other.SmartConcat.Equals(SmartConcat) &&
                other.SelfClosingPairs.Equals(SelfClosingPairs);
     }
