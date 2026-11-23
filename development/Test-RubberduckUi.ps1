@@ -265,7 +265,7 @@ $autoHideBackup = "$autoHideFile.uitest-backup"
 if (Test-Path $autoHideFile) { Move-Item $autoHideFile $autoHideBackup -Force }
 $barsFile = Join-Path $env:APPDATA 'Rubberduck\CommandBars.xml'
 $barsBackup = "$barsFile.uitest-backup"
-if (Test-Path $barsFile) { Copy-Item $barsFile $barsBackup -Force }
+if (Test-Path $barsFile) { Move-Item $barsFile $barsBackup -Force }
 $watcher = Start-DialogWatcher $accessPid $dialogLog
 try {
     $app.OpenCurrentDatabase($db)
