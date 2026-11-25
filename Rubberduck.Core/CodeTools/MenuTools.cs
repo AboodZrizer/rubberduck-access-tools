@@ -467,7 +467,7 @@ namespace Rubberduck.CodeTools
             }
             var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-            buttons.Controls.AddRange(new Control[] { cancel, _ok });
+            buttons.Controls.AddRange(new Control[] { cancel, _ok, Command("Help (F1)", () => Help(null)) });
             Controls.Add(left);
             Controls.Add(fields);
             Controls.Add(top);
@@ -486,6 +486,18 @@ namespace Rubberduck.CodeTools
                 if (DialogResult != DialogResult.OK && _changed) e.Cancel = MessageBox.Show(this, "Discard your changes?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
             };
             FillMenus(0);
+        }
+
+        private void Help(string topic)
+        {
+            using (var form = new HelpForm("Right-Click Menus", MenuHelp.Menus, MenuHelp.Menus[0].Topics.FirstOrDefault(t => t.Key == topic))) form.ShowDialog(this);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData != Keys.F1) return base.ProcessCmdKey(ref msg, keyData);
+            Help(_caption.ContainsFocus ? "caption" : _icon.ContainsFocus ? "icon" : _procedure.ContainsFocus ? "procedure" : _group.ContainsFocus ? "group" : null);
+            return true;
         }
 
         private static int IconNumber(string text)
@@ -649,10 +661,12 @@ namespace Rubberduck.CodeTools
         private readonly ComboBox _ribbon = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 220, AccessibleName = "Ribbon" };
         private readonly CheckBox _scratch = new CheckBox { Text = "Hide the tabs of Access", AutoSize = true, Margin = new Padding(12, 7, 3, 0) };
         private readonly TreeView _tree = new TreeView { Dock = DockStyle.Fill, HideSelection = false, AccessibleName = "Ribbon elements" };
-        private readonly TableLayoutPanel _fields = new TableLayoutPanel { Dock = DockStyle.Right, Width = 360, ColumnCount = 2, AutoScroll = true, Padding = new Padding(12, 0, SystemInformation.VerticalScrollBarWidth + 4, 0) };
+        private readonly TableLayoutPanel _fields = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true, Padding = new Padding(12, 0, SystemInformation.VerticalScrollBarWidth + 4, 0) };
         private readonly TextBox _xml = new TextBox { Multiline = true, AcceptsTab = true, AcceptsReturn = true, WordWrap = false, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), MaxLength = 0, AccessibleName = "XML" };
         private readonly TextBox _problems = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Bottom, Height = 76, AccessibleName = "Problems" };
         private readonly Panel _preview = new Panel { Dock = DockStyle.Top, Height = 112, BackColor = SystemColors.ControlLightLight, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Preview" };
+        private readonly TextBox _hint = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Bottom, Height = 110, TabStop = false, AccessibleName = "Help for the field" };
+        private readonly ToolTip _tips = new ToolTip { AutoPopDelay = 20000 };
         private readonly TabControl _tabs = new TabControl { Dock = DockStyle.Fill };
         private readonly Button _save = new Button { Text = "Save" };
         private bool _loading, _changed;
@@ -692,7 +706,10 @@ namespace Rubberduck.CodeTools
             left.Controls.Add(edit);
             var design = new TabPage("Design") { Padding = new Padding(8), UseVisualStyleBackColor = true };
             design.Controls.Add(left);
-            design.Controls.Add(_fields);
+            var right = new Panel { Dock = DockStyle.Right, Width = 380 };
+            right.Controls.Add(_fields);
+            right.Controls.Add(_hint);
+            design.Controls.Add(right);
             design.Controls.Add(_preview);
             var source = new TabPage("XML") { Padding = new Padding(8), UseVisualStyleBackColor = true };
             source.Controls.Add(_xml);
@@ -701,7 +718,7 @@ namespace Rubberduck.CodeTools
             _fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
-            buttons.Controls.AddRange(new Control[] { cancel, _save });
+            buttons.Controls.AddRange(new Control[] { cancel, _save, Command("Help (F1)", ShowHelp) });
             Controls.Add(_tabs);
             Controls.Add(top);
             Controls.Add(_problems);
@@ -719,7 +736,7 @@ namespace Rubberduck.CodeTools
             {
                 if (Result == null && _changed) e.Cancel = MessageBox.Show(this, "Discard your changes?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes;
             };
-            Disposed += (s, e) => { foreach (var image in _images.Values) image?.Dispose(); };
+            Disposed += (s, e) => { _tips.Dispose(); foreach (var image in _images.Values) image?.Dispose(); };
             FillRibbons(null);
         }
 
@@ -797,6 +814,8 @@ namespace Rubberduck.CodeTools
                     }
                     editor.Dock = DockStyle.Fill;
                     editor.AccessibleName = attribute;
+                    editor.Tag = attribute;
+                    editor.Enter += (s, e) => ShowHint(attribute);
                     editor.Text = value;
                     editor.TextChanged += (s, e) =>
                     {
@@ -805,16 +824,37 @@ namespace Rubberduck.CodeTools
                         if (_tree.SelectedNode?.Tag == element) _tree.SelectedNode.Text = NodeText(element);
                         Changed();
                     };
-                    _fields.Controls.Add(new Label { Text = callback != null && attribute == "onAction" ? "Procedure" : attribute, AutoSize = true, Margin = new Padding(3, 7, 6, 3) }, 0, _fields.RowCount);
+                    var caption = new Label { Text = callback != null && attribute == "onAction" ? "Procedure" : attribute, AutoSize = true, Margin = new Padding(3, 7, 6, 3) };
+                    if (MenuHelp.ForAttribute(attribute) is HelpTopic help) _tips.SetToolTip(caption, help.Text);
+                    _fields.Controls.Add(caption, 0, _fields.RowCount);
                     _fields.Controls.Add(editor, 1, _fields.RowCount++);
                 }
-                _fields.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(320, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 10, 3, 3), Text = "A procedure without parameters gets a wrapper; a new name is created in " + RibbonCode.ModuleName + ". Own images: files in the folder 'images' next to the database." }, 0, _fields.RowCount);
-                _fields.SetColumnSpan(_fields.Controls[_fields.Controls.Count - 1], 2);
-                _fields.RowCount++;
             }
             _fields.ResumeLayout();
+            _hint.Text = element == null ? string.Empty : MenuHelp.ForElement(element.Name.LocalName)?.Text ?? string.Empty;
             _loading = false;
             _preview.Invalidate();
+        }
+
+        private void ShowHint(string attribute)
+        {
+            var topic = MenuHelp.ForAttribute(attribute);
+            var parameters = Element == null ? null : RibbonXml.Parameters(Element.Name.LocalName, attribute);
+            _hint.Text = topic == null ? string.Empty : (parameters == null ? string.Empty : $"Parameters: ({parameters})\r\n\r\n") + topic.Text + (parameters == null && topic.Example.Length > 0 ? "\r\n\r\nExample: " + topic.Example : parameters != null ? "\r\n\r\nF1 shows examples." : string.Empty);
+        }
+
+        private void ShowHelp()
+        {
+            var field = _fields.Controls.Cast<Control>().FirstOrDefault(control => control.ContainsFocus)?.Tag as string;
+            var topic = field != null ? MenuHelp.ForAttribute(field) : _tree.Focused && Element != null ? MenuHelp.ForElement(Element.Name.LocalName) : null;
+            using (var form = new HelpForm("Ribbon Designer", MenuHelp.Ribbon, topic)) form.ShowDialog(this);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData != Keys.F1) return base.ProcessCmdKey(ref msg, keyData);
+            ShowHelp();
+            return true;
         }
 
         private void Changed()

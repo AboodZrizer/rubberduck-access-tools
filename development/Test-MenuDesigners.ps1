@@ -74,6 +74,7 @@ try {
     Push $w 'Add Button'; Enter $w 'Caption' 'Fresh'; Enter $w 'Procedure' 'DoFresh'
     Check 'A new procedure is announced' ((Text $w 'Problems') -match 'Will be created: DoFresh') (Text $w 'Problems')
     [M]::Shot($w, (Join-Path $Out 'menus.png'))
+    Push $w 'Help (F1)'; $p = Window 'Rubberduck - Help: Right-Click Menus'; Check 'Menu help opens' ((Text $p 'Help text') -match 'First steps'); Push $p 'Close'
     Push $w 'Save'; $m = Message; Check 'Menus saved' ($m -match '1 menus are saved' -and $m -notmatch 'could not') $m
     $bar = $app.CommandBars.Item('mnuDemo'); $bar.Controls.Item(1).Execute(); Start-Sleep 1; Check 'The menu runs the procedure' ($app.Run('HitCount') -eq 1); $bar = $null
     $code = $app.VBE.ActiveVBProject.VBComponents.Item('mod_MenuActions').CodeModule; Check 'The new procedure is there' ($code.Lines(1, $code.CountOfLines) -match 'Public Sub DoFresh\(\)'); $code = $null
@@ -85,6 +86,8 @@ try {
     foreach ($down in 1, 2) { [void][H]::PostMessage([H]::Tree($w), 0x100, [IntPtr]0x28, [IntPtr]1); Start-Sleep -Milliseconds 600 }
     Enter $w 'label' 'RDPress'; Enter $w 'imageMso' 'NoSuchIcon'; Check 'A wrong icon is reported' ((Text $w 'Problems') -match "no icon 'NoSuchIcon'") (Text $w 'Problems')
     Enter $w 'imageMso' 'FileSave'; Enter $w 'onAction' 'modA.Hit'
+    Check 'The fields explain themselves' ((Text $w 'Help for the field').Length -gt 20) (Text $w 'Help for the field')
+    Push $w 'Help (F1)'; $p = Window 'Rubberduck - Help: Ribbon Designer'; Enter $p 'Search help' 'selectedIndex'; Check 'Help finds the parameters' ((Text $p 'Example') -match 'selectedId As String, selectedIndex As Integer'); [M]::Shot($p, (Join-Path $Out 'help.png')); Push $p 'Close'
     Check 'Ribbon can be saved' ([H]::IsWindowEnabled((Part $w 'Save' 'BUTTON'))) (Text $w 'Problems')
     [M]::Shot($w, (Join-Path $Out 'ribbon.png'))
     Push $w 'Save'; $m = Message; Check 'Ribbon saved' ($m -match '1 ribbons are saved') $m

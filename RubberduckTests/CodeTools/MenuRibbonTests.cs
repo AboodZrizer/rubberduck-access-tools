@@ -142,6 +142,23 @@ namespace RubberduckTests.CodeTools
         }
 
         [Test]
+        public void EveryFieldOfTheDesignerHasHelp()
+        {
+            foreach (var (name, _) in RibbonXml.Addable)
+            {
+                Assert.IsNotNull(MenuHelp.ForElement(name), name);
+                foreach (var parent in new[] { "group", "menu" })
+                {
+                    var element = new System.Xml.Linq.XElement(name);
+                    _ = new System.Xml.Linq.XElement(parent, element);
+                    foreach (var attribute in RibbonXml.Attributes(element)) Assert.IsNotNull(MenuHelp.ForAttribute(attribute), name + "." + attribute);
+                }
+            }
+            foreach (var topic in MenuHelp.Attributes.Where(t => t.Key.StartsWith("get") || t.Key.StartsWith("on")))
+                Assert.AreNotEqual(0, LinkTarget.In("m", VbaCode.Split(topic.Example)).Count(), topic.Key);
+        }
+
+        [Test]
         public void NewRibbonIsValid() => Assert.AreEqual(1, RibbonXml.Problems(RibbonXml.Parse(RibbonXml.New("A & <B>")), Targets).Count, "only the missing procedure");
     }
 }
