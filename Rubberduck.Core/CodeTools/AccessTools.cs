@@ -160,10 +160,11 @@ namespace Rubberduck.CodeTools
                                 Calculated = Optional(() => com.Text(field, "Expression")).Length > 0, AllowZeroLength = Optional(() => com.Text(field, "AllowZeroLength")) == bool.TrueString
                             });
                         }
-                        foreach (var index in com.Items(com.Get(tableDef, "Indexes")).Where(index => Convert.ToBoolean(com.Get(index, "Primary"))))
+                        foreach (var index in com.Items(com.Get(tableDef, "Indexes")))
                         {
                             var keys = com.Items(com.Get(index, "Fields")).Select(field => com.Text(field, "Name")).ToList();
-                            table.Fields.Where(field => keys.Contains(field.Name)).ToList().ForEach(field => field.PrimaryKey = true);
+                            if (keys.Count > 0) table.Indexed.Add(keys[0]);
+                            if (Convert.ToBoolean(com.Get(index, "Primary"))) table.Fields.Where(field => keys.Contains(field.Name)).ToList().ForEach(field => field.PrimaryKey = true);
                         }
                     }
                     catch (COMException)

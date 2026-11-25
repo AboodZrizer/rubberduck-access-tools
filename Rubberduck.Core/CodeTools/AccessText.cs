@@ -47,6 +47,8 @@ namespace Rubberduck.CodeTools
         public bool Linked { get; set; }
         public string Connect { get; set; } = string.Empty;
         public List<DbField> Fields { get; set; } = new List<DbField>();
+        /// <summary>First fields of the indexes.</summary>
+        public HashSet<string> Indexed { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         public DbField Key => Fields.Count(field => field.PrimaryKey) == 1 ? Fields.First(field => field.PrimaryKey) : null;
     }
 

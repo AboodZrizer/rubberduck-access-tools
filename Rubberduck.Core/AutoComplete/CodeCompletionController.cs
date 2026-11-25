@@ -43,6 +43,9 @@ namespace Rubberduck.AutoComplete
         private int _field;
         private (QualifiedModuleName Module, int FirstLine) _expansionPlace;
 
+        /// <summary>Alt+Enter in the code.</summary>
+        internal static Action QuickFixesRequested;
+
         public CodeCompletionController(IVBE vbe, EditingToolSet snippets, IFileSystem files)
         {
             _vbe = vbe;
@@ -130,6 +133,11 @@ namespace Rubberduck.AutoComplete
             if (alt)
             {
                 CloseList();
+                if (key == Keys.Enter && !control && !shift && QuickFixesRequested != null)
+                {
+                    Later(() => QuickFixesRequested());
+                    return true;
+                }
                 return false;
             }
             if (_popup != null && _popup.Visible && !control)
@@ -537,10 +545,14 @@ namespace Rubberduck.AutoComplete
             return names;
         }
 
+        private static readonly string[] AnnotationNames = ("Folder Description ModuleDescription VariableDescription Ignore IgnoreModule TestModule TestMethod IgnoreTest ModuleInitialize ModuleCleanup TestInitialize TestCleanup " +
+            "PredeclaredId Exposed Interface EntryPoint DefaultMember Enumerator ExcelHotkey MemberAttribute ModuleAttribute VariableAttribute NoIndent Obsolete").Split(' ');
+
         public IReadOnlyList<string> Get(NameRequest request, string module)
         {
             switch (request.Kind)
             {
+                case NameKind.Annotations: return AnnotationNames;
                 case NameKind.TableObjects: return Cached("tables", () => _access.TableNames());
                 case NameKind.QueryObjects: return Cached("queries", () => _access.QueryNames());
                 case NameKind.Tables: return Cached("tables", () => _access.TableNames()).Concat(Cached("queries", () => _access.QueryNames())).ToList();

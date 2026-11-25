@@ -87,6 +87,7 @@ namespace Rubberduck.CodeTools
             _form = null;
         }
 
+        internal string JUnit => _report.JUnit();
         public void SaveJUnit() => Save("xml", _report.JUnit());
         public void SaveHtml() => Save("html", _report.Html());
         public void ShowLog() => new TextForm("Test Execution Log", _files.File.Exists(LogPath) ? _files.File.ReadAllText(LogPath) : string.Empty, "tsv").Show();

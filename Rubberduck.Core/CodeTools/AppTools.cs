@@ -98,6 +98,16 @@ namespace Rubberduck.CodeTools
             return texts;
         }
 
+        /// <summary>Texts that name start objects: the start form and the ribbon.</summary>
+        public IReadOnlyList<string> StartObjects()
+        {
+            using (var com = new ComScope())
+            {
+                var db = com.Call(_access.Application, "CurrentDb");
+                return new[] { "StartupForm", "CustomRibbonID" }.Select(name => TryProperty(com, db, name)).Where(value => value != null).ToList();
+            }
+        }
+
         private static string TryProperty(ComScope com, object owner, string property)
         {
             try { return com.Text(com.Get(com.Get(owner, "Properties"), "Item", property), "Value"); }

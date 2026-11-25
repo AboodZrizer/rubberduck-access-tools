@@ -340,7 +340,7 @@ try {
     }
     $app.CurrentDb().Execute('CREATE TABLE Customers (ID COUNTER PRIMARY KEY, Title TEXT(50))'); $app.CurrentDb().Execute('CREATE TABLE Orders (ID COUNTER PRIMARY KEY)')
     $toolsBar = (Bars $vbe 'Rubberduck Code Tools')[0]
-    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and $toolsBar.Controls.Count -eq 10)
+    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and $toolsBar.Controls.Count -ge 14)
     [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
     Click-Control (Find-Popup $toolsBar.Controls 'SQL'); Start-Sleep -Milliseconds 600
     ScreenShot $hwnd '21-code-tools-toolbar'
@@ -360,7 +360,7 @@ try {
     $unit = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Unit Tests'
     Check 'Test reports are in the Unit Tests menu' ([bool](Find-Control $unit.Controls 'Save Report of Last Run (JUnit)...') -and [bool](Find-Control $unit.Controls 'Show Execution Log'))
     $groups = @(foreach ($c in $codeTools.Controls) { $c })
-    Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq 10 -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
+    Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq $toolsBar.Controls.Count -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
     $lines = $vbe.ActiveCodePane.CodeModule.CountOfLines
     $tool = Find-Control (Find-Popup $codeTools.Controls 'Line Numbers').Controls 'Add to Procedure'
     $before = $vbe.ActiveCodePane.CodeModule.Lines(1, $lines)
@@ -548,6 +548,26 @@ try {
         Start-Sleep 1; $ai = [UiIcon]::Find('Rubberduck - AI Assistant')
         if ($ai -ne [IntPtr]::Zero) { [UiNative]::Capture($ai, (Join-Path $OutDir '27-ai-assistant.png')); [void][UiIcon]::PostMessage($ai, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
     }
+
+    # --- tools that open a window
+    function Tool([string]$group, [string]$title) { foreach ($c in (Bars $vbe 'Rubberduck Code Tools')[0].Controls) { if ($c.Caption -eq $group) { foreach ($t in $c.Controls) { if ($t.Caption -eq $title) { return $t } } } } }
+    foreach ($item in @(@('SQL', 'Run SQL...', 'Rubberduck - Run SQL (read only)'), @('SQL', 'Check Saved Queries and Links', 'Rubberduck - Saved Queries and Links'), @('Access', 'Find Unused Objects and Fields', 'Rubberduck - Names that Occur Nowhere'),
+            @('Access', 'Where Used...', 'Rubberduck - Where Used'), @('Access', 'Rename in Application...', 'Rubberduck - Rename in Application'), @('Access', 'Build...', 'Rubberduck - Build'), @('Editing', 'Edit Selected Lines...', 'Rubberduck - Edit 1 Lines'),
+            @('History', 'Versions of Module...', ("Rubberduck - Versions of " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Checks', 'Error Handling of Module', ("Rubberduck - Error Handling - " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Appearance', 'VBE Icon...', 'Rubberduck - VBE Icon'), @('AI', 'Settings...', 'Rubberduck - AI Settings'))) {
+        $button = Tool $item[0] $item[1]
+        if ($button) { $button.Execute() }
+        Check "$($item[0]) > $($item[1]) opens" (Wait-Until { [UiIcon]::Find($item[2]) -ne [IntPtr]::Zero } 25)
+        $window = [UiIcon]::Find($item[2])
+        if ($window -ne [IntPtr]::Zero) { [void][UiIcon]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+        [void](Wait-Until { [UiIcon]::Find($item[2]) -eq [IntPtr]::Zero } 8)
+    }
+    # Alt+Enter: waits for the parser, then shows the results of the caret's line
+    [void][UiInput]::Foreground($hwnd); Start-Sleep 1
+    $vbe.ActiveCodePane.SetSelection(1, 1, 1, 1); $vbe.ActiveCodePane.Window.SetFocus(); Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait('%{ENTER}'); Start-Sleep 20; [System.Windows.Forms.SendKeys]::SendWait("{ESC}{ESC}"); Start-Sleep 1
+    $vbe.ActiveCodePane.Window.SetFocus(); [System.Windows.Forms.SendKeys]::SendWait("%{ENTER}"); Start-Sleep 15
+    $shot = New-Object System.Drawing.Bitmap 1000, 700; $g = [System.Drawing.Graphics]::FromImage($shot); $g.CopyFromScreen(0, 0, 0, 0, $shot.Size); $shot.Save((Join-Path $OutDir "28-quick-fixes.png")); $g.Dispose(); $shot.Dispose()
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep 1
 
     # --- reload: disconnect and reconnect Rubberduck
     $rd.Connect = $false

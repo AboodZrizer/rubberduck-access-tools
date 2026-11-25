@@ -12,7 +12,7 @@ Get-ChildItem $Bin -Filter *.dll | ForEach-Object { try { [void][Reflection.Asse
 $loaded = { param($s, $e) $n = ($e.Name -split ',')[0]; [AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -eq $n } | Select-Object -First 1 }
 [AppDomain]::CurrentDomain.add_AssemblyResolve([ResolveEventHandler]$loaded)
 $core = [AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -eq 'Rubberduck.Core' }
-Add-Type -ReferencedAssemblies (Get-ChildItem $Bin -Filter '*.dll' | Where-Object Name -match '^(Rubberduck\.Core|System\.IO\.Abstractions)').FullName -TypeDefinition @'
+Add-Type -ReferencedAssemblies ((Get-ChildItem $Bin -Filter '*.dll' | Where-Object Name -match '^(Rubberduck\.Core|System\.IO\.Abstractions)').FullName + @('System.Data', 'System.Xml')) -TypeDefinition @'
 public static class RdProgress {
   public static object Create(System.Type type) { return new Proxy(type).GetTransparentProxy(); }
   class Proxy : System.Runtime.Remoting.Proxies.RealProxy {
@@ -53,6 +53,19 @@ public static class RdRename {
     if (problem != null) return problem;
     if (breakIt) { foreach (var h in list) { var part = hitType.GetProperty("Part").GetValue(h, null); var text = part.GetType().GetProperty("Owner").GetValue(part, null); if (text.GetType().GetProperty("Kind").GetValue(text, null).ToString() == "Form") { P(text, "Name", "NoSuchForm"); ((string[])text.GetType().GetProperty("Lines").GetValue(text, null))[0] = "garbage"; } } }
     I(renamer, "Rename", target, newName, list); return ""; } }
+public static class RdMore {
+  static object S(System.Reflection.Assembly asm, string type, string m, params object[] a) { try { return asm.GetType("Rubberduck.CodeTools." + type).GetMethod(m, (System.Reflection.BindingFlags)(-1)).Invoke(null, a); } catch (System.Reflection.TargetInvocationException e) { throw new System.Exception(e.InnerException.Message); } }
+  static object I(object o, string m, params object[] a) { try { return o.GetType().GetMethod(m).Invoke(o, a); } catch (System.Reflection.TargetInvocationException e) { throw new System.Exception(e.InnerException.Message); } }
+  public static string Sql(System.Reflection.Assembly asm, object access, string sql) { System.Func<string, string> ask = n => "1"; var t = (System.Data.DataTable)S(asm, "SqlRunForm", "Read", access, sql, ask); var r = t.Columns.Count + " columns"; foreach (System.Data.DataRow row in t.Rows) r += "|" + string.Join(",", System.Array.ConvertAll(row.ItemArray, x => System.Convert.ToString(x))); return r; }
+  public static string Build(System.Reflection.Assembly asm, object access, object files, string folder, string version, bool accde, string back) { return (string)I(System.Activator.CreateInstance(asm.GetType("Rubberduck.CodeTools.AppBuilder"), new[] { access, files }), "Build", folder, version, accde, back); }
+  public static string Unused(System.Reflection.Assembly asm, object access, object files) {
+    var renamer = System.Activator.CreateInstance(asm.GetType("Rubberduck.CodeTools.AppRenamer"), new[] { access, files }); var schema = I(access, "Schema");
+    var texts = I(renamer, "Texts", schema, null, new System.Collections.Generic.List<string>());
+    var m = asm.GetType("Rubberduck.CodeTools.AccessCheckToolSet").GetMethod("Unused", (System.Reflection.BindingFlags)(-1));
+    var pair = m.GetParameters()[2].ParameterType.GetGenericArguments()[0];
+    var objects = System.Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(pair));
+    foreach (var o in (System.Collections.IEnumerable)I(access, "Objects")) { var t = (int)o.GetType().GetField("Item1").GetValue(o); if (t != 5) ((System.Collections.IList)objects).Add(System.Activator.CreateInstance(pair, t, o.GetType().GetField("Item4").GetValue(o))); }
+    var s = ""; foreach (var r in (System.Collections.IEnumerable)m.Invoke(null, new[] { schema, texts, objects, I(renamer, "StartObjects") })) s += r + ";"; return s; } }
 public static class RdApp {
   public static object Call(object target, string name, object[] a) {
     var m = target.GetType().GetMethod(name); var p = m.GetParameters(); var b = new object[p.Length];
@@ -233,6 +246,34 @@ End Function
     Check 'Combo box has its rows' ($app.Eval("Forms!frmTown!cbo.ListCount") -eq 1)
     Check 'An open form stops a rename' ((Rename 'Table' '' 'tblTown' 'x') -match 'Close these forms')
     $app.DoCmd.Close(2, 'frmTown', 2)
+
+
+    # SQL runner, unused objects, probes, build
+    function TrySql($sql) { try { [RdMore]::Sql($core, $access, $sql) } catch { if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.ToString() } } }
+    Check 'SQL runner shows records' ((TrySql 'SELECT ID, [City Name] FROM tblTown WHERE ID=[which]') -eq '2 columns|1,Amman') (TrySql 'SELECT ID, [City Name] FROM tblTown WHERE ID=[which]')
+    $refused = (TrySql 'DELETE FROM tblTown') + '|' + (TrySql 'SELECT * INTO x FROM tblTown')
+    Check 'SQL runner only reads' (([regex]::Matches($refused, 'Only SELECT')).Count -eq 2) $refused
+    $db = $app.CurrentDb(); $db.Execute('CREATE TABLE NeverUsed (ID LONG, Orphan LONG)', 128); $db.TableDefs.Refresh()
+    $unused = [RdMore]::Unused($core, $access, $files.PSObject.BaseObject)
+    Check 'Unused objects' ($unused -match '\(Tables, NeverUsed\)' -and $unused -match 'NeverUsed\.Orphan' -and $unused -notmatch 'tblTown\)' -and $unused -notmatch 'qTowns') $unused
+    $probe = $core.GetType('Rubberduck.CodeTools.Probes')
+    AddCode 'RubberduckProbe' 2 $probe::ClassCode; AddCode 'RubberduckProbes' 1 ($probe::ModuleCode($true))
+    $lines = "Option Explicit`r`nPublic Function Twice(ByVal a As Long) As Long`r`n    Twice = a * 2`r`nEnd Function`r`nPublic Sub Boom()`r`n    Err.Raise 5000, `"Boom`", `"bang`"`r`nEnd Sub`r`nPublic Sub Idle()`r`nEnd Sub`r`nPublic Function TryAll() As String`r`n    On Error Resume Next`r`n    TryAll = Twice(21)`r`n    Boom`r`n    TryAll = TryAll & Err.Number & Err.Description`r`nEnd Function" -split "`r`n"
+    AddCode 'modProbed' 1 ($probe::Insert([string[]]$lines, 'modProbed', $true) -join "`r`n")
+    $app.RunCommand(126); $log = $app.Run('RubberduckProbeLog'); if (Test-Path $log) { Remove-Item $log }
+    $got = $app.Run('TryAll')
+    Check 'Probes keep results and errors' ($got -eq '425000bang') $got
+    $report = $probe::Report($app.Run('RubberduckProbeReport'), [string[]]@($probe::Names([string[]]$app.VBE.ActiveVBProject.VBComponents.Item('modProbed').CodeModule.Lines(1, 30).Split("`n"))))
+    Check 'Times and coverage' ($report -match '3 of 4 procedures' -and $report -match 'Never ran:\s+modProbed\.Idle') $report
+    Check 'Call log' ((Get-Content $log -Raw) -match "modProbed\.Twice`t21")
+    $build = Join-Path $work 'build'; [void](New-Item -ItemType Directory $build)
+    Check 'Probes can be built in' ($app.IsCompiled)
+    $db = $td = $field = $form = $b = $component = $box = $calc = $null; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    $path = Join-Path $work 'test.accdb'; $app.CloseCurrentDatabase(); $app.OpenCurrentDatabase($path, $false)
+    $message = try { [RdMore]::Build($core, $access, $files.PSObject.BaseObject, $build, '1.2', $true, '') } catch { if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.ToString() } }
+    Check 'Build makes accdb and accde' ((Test-Path (Join-Path $build 'test-1.2.accdb')) -and (Test-Path (Join-Path $build 'test-1.2.accde'))) $message
+    $message = try { [RdMore]::Build($core, $access, $files.PSObject.BaseObject, $build, '1.2', $false, '') } catch { if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.ToString() } }
+    Check 'Build does not overwrite' ($message -match 'already exists') $message
 
     $done = $true
 }

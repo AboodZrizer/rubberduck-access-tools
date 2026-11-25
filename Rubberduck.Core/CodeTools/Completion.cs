@@ -228,6 +228,7 @@ namespace Rubberduck.CodeTools
 
     public enum NameKind
     {
+        Annotations,
         Tables,
         TableObjects,
         QueryObjects,
@@ -271,6 +272,11 @@ namespace Rubberduck.CodeTools
             while (last < lines.Count - 1 && VbaCode.IsContinued(lines[last])) last++;
             var right = lines[line].Substring(column) + string.Concat(Enumerable.Range(line + 1, last - line).Select(i => " " + lines[i]));
 
+            var annotation = Regex.Match(left, @"^\s*'@(\w*)$");
+            if (annotation.Success)
+            {
+                return new NameRequest { Kind = NameKind.Annotations, Fragment = annotation.Groups[1].Value, Start = column - annotation.Groups[1].Length };
+            }
             var open = StringStart(left, out var inComment);
             if (inComment)
             {
