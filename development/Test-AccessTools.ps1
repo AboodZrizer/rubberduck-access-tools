@@ -173,6 +173,40 @@ try {
     $told = $app.Run('TryErrorText'); Check 'ErrorText keeps the error' ($told -match '^\d+\|.*\w') $told
     $app.DoCmd.DeleteObject(5, 'mod_ErrorText')
 
+    # Right-click menus and ribbons
+    function AddCode($name, $kind, $code) { $c = $app.VBE.ActiveVBProject.VBComponents.Add($kind); $c.Name = $name; $m = $c.CodeModule; if ($m.CountOfLines) { $m.DeleteLines(1, $m.CountOfLines) }; $m.InsertLines(1, $code); $app.DoCmd.Save(5, $name) }
+    $menuCode = $core.GetType('Rubberduck.CodeTools.ContextMenuCode'); $itemType = $core.GetType('Rubberduck.CodeTools.ContextItem'); $menuType = $core.GetType('Rubberduck.CodeTools.ContextMenuModel')
+    function NewItem($caption, $kind, $number, $procedure) { $i = [Activator]::CreateInstance($itemType); $i.Caption = $caption; $i.Kind = $kind; $i.Number = $number; $i.Procedure = $procedure; $i }
+    $menu = [Activator]::CreateInstance($menuType); $menu.Name = 'mnuTest'
+    $menu.Items.Add((NewItem ([string][char]0x0645 + 'a') 'Button' 3 'modMenu.Hit')); $sub = NewItem 'More' 'Menu' 0 ''; $sub.BeginGroup = $true; $sub.Items.Add((NewItem 'Inner' 'Button' 0 'Hit')); $menu.Items.Add($sub); $menu.Items.Add((NewItem 'Copy' 'Standard' 19 ''))
+    $menuList = [Array]::CreateInstance($menuType, 1); $menuList[0] = $menu.PSObject.BaseObject
+    AddCode 'modMenu' 1 "Option Compare Database`r`nPublic Hits As Long`r`nPublic Sub Hit()`r`n    Hits = Hits + 1`r`nEnd Sub`r`nPublic Function HitCount() As Long`r`n    HitCount = Hits`r`nEnd Function"
+    AddCode 'mod_ContextMenus' 1 ($menuCode.GetMethod('Generate').Invoke($null, @(, $menuList)))
+    Call 'RunProcedure' @('CreateContextMenus'); Call 'RunProcedure' @('CreateContextMenus')
+    $bar = $app.CommandBars.Item('mnuTest'); $bar.Controls.Item(1).Execute(); $bar.Controls.Item(2).Controls.Item(1).Execute(); Start-Sleep -Milliseconds 500
+    Check 'Menu items run their procedures' ($app.Run('HitCount') -eq 2) "$($app.Run('HitCount')) hits"
+    Check 'Menu has its items' ($bar.Controls.Count -eq 3 -and $bar.Controls.Item(1).Caption -eq ([string][char]0x0645 + 'a') -and $bar.Controls.Item(2).BeginGroup -and $bar.Controls.Item(3).Id -eq 19 -and $bar.Controls.Item(1).FaceId -eq 3)
+    $bar = $null
+    Call 'SetDesignProperty' @(2, $formName, $null, 'ShortcutMenuBar', 'mnuTest'); Check 'Menu attached to the form' ((Call 'ObjectText' @(2, $formName)) -match 'ShortcutMenuBar ="mnuTest"')
+    $controlName = (Call 'ControlNames' @(2, $formName))[0]
+    Call 'SetDesignProperty' @(2, $formName, $controlName, 'ShortcutMenuBar', 'mnuTest'); Check 'Menu attached to a control' (([regex]::Matches((Call 'ObjectText' @(2, $formName)), 'ShortcutMenuBar ="mnuTest"')).Count -eq 2) $controlName
+    Call 'SetDesignProperty' @(2, $formName, $controlName, 'ShortcutMenuBar', ''); Call 'SetDesignProperty' @(2, $formName, $null, 'ShortcutMenuBar', ''); Check 'Menu detached' ((Call 'ObjectText' @(2, $formName)) -notmatch 'ShortcutMenuBar ="m')
+    Call 'DeleteCommandBar' @('mnuTest'); Check 'Menu deleted' (-not (@(foreach ($x in $app.CommandBars) { $x.Name }) -contains 'mnuTest'))
+    $app.DoCmd.DeleteObject(5, 'mod_ContextMenus')
+
+    Check 'No ribbons at first' ((Call 'Ribbons' @()).Count -eq 0)
+    $xml = $core.GetType('Rubberduck.CodeTools.RibbonXml').GetMethod('New').Invoke($null, @('Home'))
+    Call 'SaveRibbon' @("it's", $xml); Call 'SaveRibbon' @('rbnB', $xml); Call 'SaveRibbon' @("it's", ($xml -replace 'HappyFace', 'Copy'))
+    $ribbons = Call 'Ribbons' @(); Check 'Ribbons saved and replaced' ($ribbons.Count -eq 2 -and $ribbons["it's"] -match 'imageMso="Copy"' -and $ribbons['rbnB'] -match 'HappyFace')
+    Check 'The ribbon table is not a table of the application' (-not ((Call 'Schema' @()).Tables | Where-Object Name -eq 'USysRibbons'))
+    $startRibbon = $type.GetProperty('StartRibbon'); $startRibbon.SetValue($access, 'rbnB', $null); $startRibbon.SetValue($access, "it's", $null)
+    $on = $startRibbon.GetValue($access, $null); $startRibbon.SetValue($access, '', $null); Check 'Startup ribbon set and reset' ($on -eq "it's" -and $startRibbon.GetValue($access, $null) -eq '') $on
+    Call 'SetDesignProperty' @(2, $formName, $null, 'RibbonName', 'rbnB'); Check 'Ribbon of a form' ((Call 'ObjectText' @(2, $formName)) -match 'RibbonName ="rbnB"'); Call 'SetDesignProperty' @(2, $formName, $null, 'RibbonName', '')
+    $rib = Join-Path $work 'ribbons'; [void](Call 'Export' @($rib, $progress)); Check 'Ribbons are exported' ((Get-ChildItem (Join-Path $rib 'ribbons') -Name | Sort-Object) -join ',' -eq "it's.ribbon.xml,rbnB.ribbon.xml")
+    Call 'SaveRibbon' @('rbnB', ''); Check 'Ribbon deleted' ((Call 'Ribbons' @()).Count -eq 1)
+    Call 'Import' @(100, 'rbnB', (Join-Path $rib 'ribbons\rbnB.ribbon.xml')); Check 'Ribbon imported' ((Call 'Ribbons' @())['rbnB'] -match 'HappyFace')
+    $app.DoCmd.DeleteObject(5, 'modMenu'); $app.CurrentDb().Execute('DROP TABLE USysRibbons', 128); $app.RefreshDatabaseWindow()
+
     # Generated class, CRUD and search
     $app.CurrentProject.Connection.Execute('CREATE TABLE Parent (PID INTEGER PRIMARY KEY)') | Out-Null
     $db.Execute('INSERT INTO Parent (PID) VALUES (7)', 128)
@@ -185,7 +219,6 @@ try {
     $f = @{}; $table.Fields | ForEach-Object { $f[$_.Name] = $_ }
     Check 'Schema: calculated and zero length' ($f.Total.Calculated -and -not $f.Qty.Calculated -and -not $f.Phone.AllowZeroLength)
     $gen = $core.GetType('Rubberduck.CodeTools.SchemaCode')
-    function AddCode($name, $kind, $code) { $c = $app.VBE.ActiveVBProject.VBComponents.Add($kind); $c.Name = $name; $m = $c.CodeModule; if ($m.CountOfLines) { $m.DeleteLines(1, $m.CountOfLines) }; $m.InsertLines(1, $code); $app.DoCmd.Save(5, $name) }
     AddCode 'clsCustomers' 2 ($gen::Class($table)); AddCode 'modCustomers' 1 ($gen::Crud($table))
     AddCode 'modCustomersSearch' 1 ([RdSearch]::Code($gen, $table.PSObject.BaseObject, 'Full Name=Contains;Phone=StartsWith;City=Equal;Notes=Contains;Date=Range;Qty=Range;Price=Equal;Rate=Range;Amount=Equal;ParentID=Equal;Active=Equal;Big=Equal'))
     AddCode 'modSearchDay' 1 (([RdSearch]::Code($gen, $table.PSObject.BaseObject, 'Date=Equal')) -replace 'SearchCustomers', 'SearchDay')

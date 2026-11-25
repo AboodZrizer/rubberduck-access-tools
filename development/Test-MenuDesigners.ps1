@@ -1,0 +1,111 @@
+<# Uses the right-click menu and ribbon designers in a real VBE (UI automation, no mouse): makes a menu and a ribbon with a
+   linked and a new procedure, opens the throw-away database again and presses the button of the ribbon. #>
+param([string]$Out = (Join-Path $env:TEMP 'rd-menu-designers'))
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Drawing; using System.Runtime.InteropServices;
+public static class M { [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int p); public static int Pid(int h) { int p; GetWindowThreadProcessId(new IntPtr(h), out p); return p; }
+struct R { public int L, T, R2, B; } [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r); [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, int f);
+public static void Shot(IntPtr h, string path) { R r; GetWindowRect(h, out r); using (var b = new Bitmap(r.R2 - r.L, r.B - r.T)) { using (var g = Graphics.FromImage(b)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); } b.Save(path); } } }
+'@
+Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes, WindowsBase @'
+public static class Press { public static void Later(System.Windows.Automation.AutomationElement e) { new System.Threading.Thread(() => { try { ((System.Windows.Automation.InvokePattern)e.GetCurrentPattern(System.Windows.Automation.InvokePattern.Pattern)).Invoke(); } catch {} }) { IsBackground = true }.Start(); } }
+'@
+Add-Type -ReferencedAssemblies Accessibility @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class H { delegate bool E(IntPtr h, IntPtr p);
+[DllImport("user32.dll")] static extern bool EnumWindows(E e, IntPtr p);
+[DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, E e, IntPtr p);
+[DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int p);
+[DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr h);
+[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, StringBuilder s);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, string s);
+[DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+[DllImport("oleacc.dll")] static extern int AccessibleObjectFromWindow(IntPtr h, uint id, ref Guid g, [MarshalAs(UnmanagedType.Interface)] out object o);
+public static string Text(IntPtr h) { var s = new StringBuilder(4000); SendMessage(h, 13, (IntPtr)4000, s); return s.ToString(); }
+static string Class(IntPtr h) { var s = new StringBuilder(200); GetClassName(h, s, 200); return s.ToString().ToUpperInvariant(); }
+static string Name(IntPtr h) { var g = new Guid("618736E0-3C3D-11CF-810C-00AA00389B71"); object o; try { if (AccessibleObjectFromWindow(h, 0xFFFFFFFC, ref g, out o) == 0) return ((Accessibility.IAccessible)o).get_accName(0) ?? ""; } catch {} return ""; }
+public static IntPtr Find(int pid, string title) { var r = IntPtr.Zero; EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h) && Text(h) == title) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+public static IntPtr Child(IntPtr w, string name, string type) { var r = IntPtr.Zero; EnumChildWindows(w, (h, p) => { var c = Class(h); if (type != "" ? c.Contains(type) && Text(h).Replace("&", "") == name : !c.Contains("STATIC") && !c.Contains("BUTTON") && Name(h) == name) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+public static void Set(IntPtr h, string text) { if (Class(h).Contains("COMBOBOX")) { var e = FindWindowEx(h, IntPtr.Zero, "Edit", null); if (e != IntPtr.Zero) { SendMessage(e, 0xB1, IntPtr.Zero, (IntPtr)(-1)); SendMessage(e, 0x100, (IntPtr)0x2E, (IntPtr)1); SendMessage(e, 0x303, IntPtr.Zero, IntPtr.Zero); foreach (var ch in text) PostMessage(e, 0x102, (IntPtr)ch, (IntPtr)1); System.Threading.Thread.Sleep(500); return; } } SendMessage(h, 12, IntPtr.Zero, text); }
+public static string Statics(IntPtr w) { var t = ""; EnumChildWindows(w, (h, p) => { if (Class(h) == "STATIC") t += Text(h) + " "; return true; }, IntPtr.Zero); return t; }
+public static IntPtr Tree(IntPtr w) { var r = IntPtr.Zero; EnumChildWindows(w, (h, p) => { if (Class(h).Contains("TREEVIEW")) { r = h; return false; } return true; }, IntPtr.Zero); return r; } }
+'@
+$AE = [System.Windows.Automation.AutomationElement]
+function Prop($property, $value) { New-Object System.Windows.Automation.PropertyCondition($property, $value) }
+function Window([string]$title, [int]$seconds = 20) {
+    for ($i = 0; $i -lt $seconds * 4; $i++) { $w = [H]::Find($script:accessPid, $title); if ($w -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 700; return $w }; Start-Sleep -Milliseconds 250 }
+    throw "No window '$title'"
+}
+function Part($window, [string]$name, [string]$type = '') { $e = [H]::Child($window, $name, $type); if ($e -eq [IntPtr]::Zero) { throw "No '$name'" }; $e }
+function Push($window, [string]$name) { [void][H]::PostMessage((Part $window $name 'BUTTON'), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 1200 }
+function Enter($window, [string]$name, [string]$text) { [H]::Set((Part $window $name), $text); Start-Sleep -Milliseconds 600 }
+function Text($window, [string]$name) { [H]::Text((Part $window $name)) }
+$failed = 0
+function Check([string]$name, [bool]$ok, $detail = '') { if (-not $ok) { $script:failed++ }; '[{0}] {1} {2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail }
+function Message { $w = Window 'Rubberduck - Menus and Ribbon'; $t = [H]::Statics($w); Push $w 'OK'; $t }
+function Tool([string]$title) {
+    foreach ($b in $script:app.VBE.CommandBars) { if ($b.Name -eq 'Rubberduck Code Tools') { foreach ($t in $b.Controls) { if ($t.Caption -eq 'Access') { foreach ($g in $t.Controls) { if ($g.Caption -eq 'Menus and Ribbon') { foreach ($k in $g.Controls) { if ($k.Caption -eq $title) { $k.Execute(); return } } } } } } } }
+    throw "No tool $title"
+}
+function Stop-App { try { $script:app.Quit(2) } catch {}; [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($script:app); [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $p = Get-Process -Id $script:accessPid -ErrorAction SilentlyContinue; if ($p -and -not $p.WaitForExit(20000)) { Stop-Process -Id $script:accessPid -Force } }
+
+New-Item -ItemType Directory -Force $Out | Out-Null
+$db = Join-Path $Out ('m' + [Guid]::NewGuid().ToString('N') + '.accdb')
+$app = New-Object -ComObject Access.Application; $app.AutomationSecurity = 1; $accessPid = [M]::Pid($app.hWndAccessApp())
+try {
+    $app.NewCurrentDatabase($db)
+    $c = $app.VBE.ActiveVBProject.VBComponents.Add(1); $c.Name = 'modA'; $c.CodeModule.DeleteLines(1, $c.CodeModule.CountOfLines)
+    $c.CodeModule.InsertLines(1, "Option Compare Database`r`nPublic Hits As Long`r`nPublic Sub Hit()`r`n    Hits = Hits + 1`r`nEnd Sub`r`nPublic Function HitCount() As Long`r`n    HitCount = Hits`r`nEnd Function"); $app.DoCmd.Save(5, 'modA')
+    $f = $app.CreateForm(); $formName = $f.Name; $app.DoCmd.Close(2, $formName, 1); $f = $null
+    $app.VBE.MainWindow.Visible = $true
+    for ($i = 0; $i -lt 90 -and @(foreach ($b in $app.VBE.CommandBars) { $b.Name }) -notcontains 'Rubberduck Code Tools'; $i++) { Start-Sleep 1 }
+    Start-Sleep 5
+
+    Tool 'Right-Click Menus...'; $w = Window 'Rubberduck - Right-Click Menus'
+    Push $w 'New...'; $p = Window 'Rubberduck - New Menu'; Enter $p 'Name' 'mnuDemo'; Push $p 'OK'
+    Push $w 'Add Button'; Check 'An item without a procedure cannot be saved' ((Text $w 'Problems') -match 'choose a procedure' -and -not [H]::IsWindowEnabled((Part $w 'Save' 'BUTTON'))) (Text $w 'Problems')
+    Enter $w 'Caption' 'Hit it'; Enter $w 'Procedure' 'modA.Hit'
+    Push $w 'Add Button'; Enter $w 'Caption' 'Fresh'; Enter $w 'Procedure' 'DoFresh'
+    Check 'A new procedure is announced' ((Text $w 'Problems') -match 'Will be created: DoFresh') (Text $w 'Problems')
+    [M]::Shot($w, (Join-Path $Out 'menus.png'))
+    Push $w 'Save'; $m = Message; Check 'Menus saved' ($m -match '1 menus are saved' -and $m -notmatch 'could not') $m
+    $bar = $app.CommandBars.Item('mnuDemo'); $bar.Controls.Item(1).Execute(); Start-Sleep 1; Check 'The menu runs the procedure' ($app.Run('HitCount') -eq 1); $bar = $null
+    $code = $app.VBE.ActiveVBProject.VBComponents.Item('mod_MenuActions').CodeModule; Check 'The new procedure is there' ($code.Lines(1, $code.CountOfLines) -match 'Public Sub DoFresh\(\)'); $code = $null
+    Tool 'Attach Right-Click Menu...'; $p = Window 'Rubberduck - Attach Right-Click Menu'; Push $p 'OK'; $p = Window "Rubberduck - Attach to $formName"; Push $p 'OK'; $m = Message; Check 'Menu attached' ($m -match 'opens with a right click') $m
+
+    Tool 'Ribbon Designer...'; $w = Window 'Rubberduck - Ribbon Designer'
+    Push $w 'New...'; $p = Window 'Rubberduck - New Ribbon'; Enter $p 'Label of its first tab' 'RDDemo'; Push $p 'OK'
+    Check 'Ribbon without a procedure cannot be saved; its icon is known' ((Text $w 'Problems') -match '^Button .*choose a procedure\.$') (Text $w 'Problems')
+    foreach ($down in 1, 2) { [void][H]::PostMessage([H]::Tree($w), 0x100, [IntPtr]0x28, [IntPtr]1); Start-Sleep -Milliseconds 600 }
+    Enter $w 'label' 'RDPress'; Enter $w 'imageMso' 'NoSuchIcon'; Check 'A wrong icon is reported' ((Text $w 'Problems') -match "no icon 'NoSuchIcon'") (Text $w 'Problems')
+    Enter $w 'imageMso' 'FileSave'; Enter $w 'onAction' 'modA.Hit'
+    Check 'Ribbon can be saved' ([H]::IsWindowEnabled((Part $w 'Save' 'BUTTON'))) (Text $w 'Problems')
+    [M]::Shot($w, (Join-Path $Out 'ribbon.png'))
+    Push $w 'Save'; $m = Message; Check 'Ribbon saved' ($m -match '1 ribbons are saved') $m
+    Tool 'Use Ribbon for Application, Form or Report...'; $p = Window 'Rubberduck - Use Ribbon'; Push $p 'OK'; $m = Message; Check 'Startup ribbon chosen' ($m -match 'Close and open') $m
+    $code = $app.VBE.ActiveVBProject.VBComponents.Item('mod_Ribbon').CodeModule; Check 'The wrapper calls the procedure' ($code.Lines(1, $code.CountOfLines) -match 'Public Sub Ribbon_button1\(control As Object\)\r\n.*\r\n    modA\.Hit')
+    $code = $null; $c = $null; $app.DoCmd.RunCommand(126)
+}
+catch { Check 'Designers' $false "$_ $($_.ScriptStackTrace)" }
+finally { Stop-App }
+Start-Sleep 3
+$app = New-Object -ComObject Access.Application; $app.AutomationSecurity = 1
+try {
+    $accessPid = [M]::Pid($app.hWndAccessApp()); $app.Visible = $true; $app.OpenCurrentDatabase($db); Start-Sleep 6
+    Check 'The menu is still there' (@(foreach ($x in $app.CommandBars) { $x.Name }) -contains 'mnuDemo')
+    $main = $AE::FromHandle([IntPtr]$app.hWndAccessApp())
+    $tab = $main.FindFirst('Descendants', (Prop $AE::NameProperty 'RDDemo')); Check 'The ribbon tab is shown' ($null -ne $tab)
+    $tab.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep 2
+    $button = $main.FindFirst('Descendants', (Prop $AE::NameProperty 'RDPress')); [M]::Shot([IntPtr]$app.hWndAccessApp(), (Join-Path $Out 'access.png'))
+    [Press]::Later($button); Start-Sleep 3
+    Check 'The ribbon button runs the procedure' ($app.Run('HitCount') -eq 1) "$($app.Run('HitCount'))"
+}
+catch { Check 'Ribbon in Access' $false "$_" }
+finally { Stop-App }
+"Menu designers: $failed failed. Pictures: $Out"

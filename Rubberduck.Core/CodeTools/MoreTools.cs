@@ -685,7 +685,7 @@ namespace Rubberduck.CodeTools
                 return;
             }
             var options = _access.Options(folder);
-            var here = _access.ImportFiles(mine).Where(file => !options.Skips(file.Type == 1 ? "queries" : file.Type == 2 ? "forms" : file.Type == 3 ? "reports" : file.Type == 4 ? "macros" : "modules", file.Name)).ToDictionary(file => (file.Type, file.Name.ToUpperInvariant()));
+            var here = _access.ImportFiles(mine).Where(file => !options.Skips(file.Type == 1 ? "queries" : file.Type == 2 ? "forms" : file.Type == 3 ? "reports" : file.Type == 4 ? "macros" : file.Type == AccessApplication.RibbonType ? "ribbons" : "modules", file.Name)).ToDictionary(file => (file.Type, file.Name.ToUpperInvariant()));
             var there = _access.ImportFiles(folder).ToDictionary(file => (file.Type, file.Name.ToUpperInvariant()));
             var items = new List<CompareForm.Item>();
             foreach (var key in here.Keys.Union(there.Keys).OrderBy(key => key))
@@ -960,7 +960,7 @@ namespace Rubberduck.CodeTools
                 list.Columns.Add("Object", 230);
                 list.Columns.Add("State", 120);
                 var box = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, Font = new Font("Consolas", 9.5f), BackColor = SystemColors.Window, DetectUrls = false };
-                string Kind(int type) => type == 1 ? "Query" : type == 2 ? "Form" : type == 3 ? "Report" : type == 4 ? "Macro" : "Module";
+                string Kind(int type) => type == 1 ? "Query" : type == 2 ? "Form" : type == 3 ? "Report" : type == 4 ? "Macro" : type == AccessApplication.RibbonType ? "Ribbon" : "Module";
                 foreach (var item in items) list.Items.Add(new ListViewItem(new[] { Kind(item.Type) + " " + item.Name, item.State }) { Tag = item });
                 list.ItemCheck += (s, e) => { if (((Item)list.Items[e.Index].Tag).Path == null) e.NewValue = CheckState.Unchecked; };
                 list.SelectedIndexChanged += (s, e) => { if (list.SelectedItems.Count == 1) DiffForm.Fill(box, ((Item)list.SelectedItems[0].Tag).Here, ((Item)list.SelectedItems[0].Tag).There); };

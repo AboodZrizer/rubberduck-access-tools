@@ -161,6 +161,9 @@ namespace Rubberduck.CodeTools
     internal sealed partial class AccessApplication
     {
         private const string QueryInfo = ".query.txt";
+        /// <summary>Not a type of Access: ribbons are records of a table.</summary>
+        public const int RibbonType = 100;
+        private const string RibbonExtension = ".ribbon.xml";
 
         /// <summary>The number of forms and reports the last export did not have to write again.</summary>
         public int Unchanged { get; private set; }
@@ -282,6 +285,13 @@ namespace Rubberduck.CodeTools
                     failed.Add($"{item.Name}: {exception.Message}");
                 }
             }
+            foreach (var ribbon in Ribbons().Where(r => !options.Skips("ribbons", r.Key)))
+            {
+                var file = AccessObjectText.FileName(ribbon.Key) + RibbonExtension;
+                expected.Add(_files.Path.Combine("ribbons", file));
+                Write(folder, "ribbons", file, AccessObjectText.Normalize(ribbon.Value));
+                done++;
+            }
             var queries = schema.Queries.Where(query => !options.Skips("queries", query.Key)).ToList();
             var tables = schema.Tables.Where(table => !options.Skips("tables", table.Name)).ToList();
             var variables = Variables(folder);
@@ -317,7 +327,7 @@ namespace Rubberduck.CodeTools
             if (progress.CancellationRequested) return (done, failed);
             failed.AddRange(options.DataTables.Where(name => schema.Table(name) == null).Select(name => $"{ExportOptions.FileName}: there is no table '{name}'."));
             // Files of objects that no longer exist disappear, so that Git sees deletions.
-            foreach (var kind in Kinds.Select(k => (k.Folder, k.Extension)).Concat(new[] { (Folder: "queries", Extension: ".sql"), (Folder: "queries", Extension: QueryInfo), (Folder: "tables", Extension: ".table.txt"), (Folder: "data", Extension: ".data.tsv") }))
+            foreach (var kind in Kinds.Select(k => (k.Folder, k.Extension)).Concat(new[] { (Folder: "queries", Extension: ".sql"), (Folder: "queries", Extension: QueryInfo), (Folder: "tables", Extension: ".table.txt"), (Folder: "data", Extension: ".data.tsv"), (Folder: "ribbons", Extension: RibbonExtension) }))
             {
                 var directory = _files.Path.Combine(folder, kind.Folder);
                 foreach (var file in _files.Directory.Exists(directory) ? _files.Directory.GetFiles(directory, "*" + kind.Extension) : new string[0])
@@ -455,7 +465,7 @@ namespace Rubberduck.CodeTools
             Line();
             Line("## Working on the files");
             Line();
-            Line("- `modules/*.bas.txt`: VBA modules and classes. `forms/`, `reports/`, `macros/`: Access's own text format, with the code after `CodeBehindForm`. `queries/*.sql`: saved queries.");
+            Line("- `modules/*.bas.txt`: VBA modules and classes. `forms/`, `reports/`, `macros/`: Access's own text format, with the code after `CodeBehindForm`. `queries/*.sql`: saved queries. `ribbons/*.ribbon.xml`: custom ribbons; their procedures are in `mod_Ribbon` and other standard modules. `mod_ContextMenus` is written by a tool.");
             Line("- `tables/*.table.txt` and `data/*.data.tsv` are for reading only: changing them does not change the database.");
             Line("- Keep the lines before the code (`Version =`, `Attribute`, GUIDs) and the order of the blocks as they are. Files are UTF-8; `%XX` in a file name stands for a character.");
             Line("- Connection strings are in `.env`, which must not be committed. Never write passwords into files.");

@@ -145,7 +145,7 @@ namespace Rubberduck.CodeTools
                 foreach (var tableDef in com.Items(com.Get(db, "TableDefs")))
                 {
                     var name = com.Text(tableDef, "Name");
-                    if (name.StartsWith("MSys", StringComparison.OrdinalIgnoreCase) || name.StartsWith("~"))
+                    if (name.StartsWith("MSys", StringComparison.OrdinalIgnoreCase) || name.StartsWith("~") || name.Equals(RibbonTable, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
                     }
@@ -211,7 +211,7 @@ namespace Rubberduck.CodeTools
 
         public string RecordSource(int type, string name) => Read(type, name, (com, form) => com.Text(form, "RecordSource"), AccessObjectText.RecordSource);
 
-        private static bool IsUserObject(string name) => !name.StartsWith("MSys", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("~");
+        private static bool IsUserObject(string name) => !name.StartsWith("MSys", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("~") && !name.Equals(RibbonTable, StringComparison.OrdinalIgnoreCase);
 
         private IReadOnlyList<string> Names(string collection)
         {
@@ -263,7 +263,7 @@ namespace Rubberduck.CodeTools
         public IReadOnlyList<(int Type, string Name, string Path)> ImportFiles(string folder)
         {
             var result = new List<(int, string, string)>();
-            foreach (var kind in Kinds.Select(k => (k.Type, k.Folder, k.Extension)).Concat(new[] { (Type: 1, Folder: "queries", Extension: ".sql") }))
+            foreach (var kind in Kinds.Select(k => (k.Type, k.Folder, k.Extension)).Concat(new[] { (Type: 1, Folder: "queries", Extension: ".sql"), (Type: RibbonType, Folder: "ribbons", Extension: RibbonExtension) }))
             {
                 var directory = _files.Path.Combine(folder, kind.Folder);
                 if (_files.Directory.Exists(directory))
@@ -279,6 +279,11 @@ namespace Rubberduck.CodeTools
         public void Import(int type, string name, string path)
         {
             var text = _files.File.ReadAllText(path);
+            if (type == RibbonType)
+            {
+                SaveRibbon(name, RibbonXml.Text(RibbonXml.Parse(text)));
+                return;
+            }
             using (var com = new ComScope())
             {
                 if (type == 1)
@@ -463,6 +468,11 @@ namespace Rubberduck.CodeTools
                 foreach (var sql in _access.Schema().Queries.Values)
                 {
                     names.UnionWith(HostReferencedProcedures.NamesIn(sql));
+                }
+                foreach (var xml in _access.Ribbons().Values)
+                {
+                    try { names.UnionWith(RibbonXml.Procedures(xml)); }
+                    catch (InvalidOperationException) { } // not a ribbon Access could show
                 }
             });
             if (!complete)
