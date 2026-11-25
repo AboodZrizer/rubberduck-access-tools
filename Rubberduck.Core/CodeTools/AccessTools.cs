@@ -739,9 +739,9 @@ namespace Rubberduck.CodeTools
             var modules = new List<(string Name, ComponentType Type, string Code)>
             {
                 ("cls" + id, ComponentType.ClassModule, SchemaCode.Class(table)),
-                ("mod" + id, ComponentType.StandardModule, SchemaCode.Crud(table))
+                ("mod_" + id, ComponentType.StandardModule, SchemaCode.Crud(table))
             };
-            if (fields.Count > 0) modules.Add(("mod" + id + "Search", ComponentType.StandardModule, SchemaCode.Search(table, fields)));
+            if (fields.Count > 0) modules.Add(("mod_" + id + "Search", ComponentType.StandardModule, SchemaCode.Search(table, fields)));
             modules.ForEach(module => RequireFree(module.Name));
             modules.ForEach(module => AddModule(module.Name, module.Type, module.Code));
             if (table.Key == null)
@@ -759,7 +759,7 @@ namespace Rubberduck.CodeTools
                 return;
             }
             var id = SchemaCode.Identifier(table.Name);
-            AddModule("mod" + id + "Search", ComponentType.StandardModule, SchemaCode.Search(table, fields));
+            AddModule("mod_" + id + "Search", ComponentType.StandardModule, SchemaCode.Search(table, fields));
             if (!Exists("cls" + id)) AddModule("cls" + id, ComponentType.ClassModule, SchemaCode.Class(table));
         }
 
