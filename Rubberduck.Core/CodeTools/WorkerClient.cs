@@ -119,7 +119,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>Shows the reply of a worker request; closing the window cancels it.</summary>
-    internal class WorkerForm : Form
+    internal class WorkerForm : ToolForm
     {
         protected readonly TextBox Output = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Font = new Font("Consolas", 9) };
         private WorkerClient _client;
@@ -188,6 +188,7 @@ namespace Rubberduck.CodeTools
             Controls.Add(sql);
             Controls.Add(new Label { Text = "SQL (always rolled back, first 1000 rows)", Dock = DockStyle.Top });
             Controls.Add(connection);
+            ActiveControl = connection;
             Controls.Add(new Label { Text = "ODBC or OLE DB connection string (not stored)", Dock = DockStyle.Top });
         }
     }

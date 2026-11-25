@@ -69,7 +69,7 @@ namespace Rubberduck.UI.Command
     {
         public ParseCurrentModuleCommandMenuItem(ParseCurrentModuleCommand command) : base(command) { }
         public override string Key => "RubberduckMenu_ParseCurrentModule";
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.ParseCurrentModule;
+        public override int DisplayOrder => (int)ParseMenuItemDisplayOrder.ParseCurrentModule;
         public override bool EvaluateCanExecute(RubberduckParserState state) => state != null && (state.Status < ParserState.Started || state.Status >= ParserState.Ready);
     }
 
@@ -77,7 +77,7 @@ namespace Rubberduck.UI.Command
     {
         public ParseActiveProjectCommandMenuItem(ParseActiveProjectCommand command) : base(command) { }
         public override string Key => "RubberduckMenu_ParseActiveProject";
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.ParseActiveProject;
+        public override int DisplayOrder => (int)ParseMenuItemDisplayOrder.ParseActiveProject;
         public override bool EvaluateCanExecute(RubberduckParserState state) => state != null && (state.Status < ParserState.Started || state.Status >= ParserState.Ready);
     }
 

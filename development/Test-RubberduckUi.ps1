@@ -263,7 +263,7 @@ function Find-Control($controls, [string]$pattern) {
     return $null
 }
 function Find-Popup($controls, [string]$caption) {
-    foreach ($c in $controls) { if ($c.Type -eq 10) { if (($c.Caption -replace '&', '') -eq $caption) { return $c }; if (($c.Caption -replace '&', '') -eq 'Rubberduck') { $f = Find-Popup $c.Controls $caption; if ($f) { return $f } } } }
+    foreach ($c in $controls) { if ($c.Type -eq 10) { if (($c.Caption -replace '&', '') -eq $caption) { return $c }; $f = Find-Popup $c.Controls $caption; if ($f) { return $f } } }
     return $null
 }
 function Shot($hwnd, [string]$name) { $p = Join-Path $OutDir "$name.png"; [UiNative]::Capture([IntPtr]$hwnd, $p); Write-Output "  screenshot: $p" }
@@ -340,9 +340,9 @@ try {
     }
     $app.CurrentDb().Execute('CREATE TABLE Customers (ID COUNTER PRIMARY KEY, Title TEXT(50))'); $app.CurrentDb().Execute('CREATE TABLE Orders (ID COUNTER PRIMARY KEY)')
     $toolsBar = (Bars $vbe 'Rubberduck Code Tools')[0]
-    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and $toolsBar.Controls.Count -ge 14)
+    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and @(foreach ($c in $toolsBar.Controls) { $c.Caption }) -join ',' -eq 'Code,Quality,Access,AI')
     [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
-    Click-Control (Find-Popup $toolsBar.Controls 'SQL'); Start-Sleep -Milliseconds 600
+    Click-Control (Find-Popup $toolsBar.Controls 'Access'); Start-Sleep -Milliseconds 600
     ScreenShot $hwnd '21-code-tools-toolbar'
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}{ESC}'); Start-Sleep -Milliseconds 400
     foreach ($dialog in @('SQL', 'SQL to VBA Converter...', 'Rubberduck - SQL / VBA Converter', '23-sql-converter'), @('Error Handler', 'Edit Template...', 'Rubberduck - Error Handler Template', '24-template-editor'), @('Database', 'Generate Class and CRUD for Table...', 'Rubberduck - Generate Class and CRUD', '25-table-choice')) {
@@ -356,11 +356,18 @@ try {
             Check "Dialog closes: $($dialog[1])" (-not [Busy]::HasWindow($dialog[2]))
         }
     }
-    $codeTools = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Code Tools'
+    $duck = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Rubberduck'
+    $codeTools = Find-Popup $duck.Controls 'Code'
     $unit = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Unit Tests'
     Check 'Test reports are in the Unit Tests menu' ([bool](Find-Control $unit.Controls 'Save Report of Last Run (JUnit)...') -and [bool](Find-Control $unit.Controls 'Show Execution Log'))
     $groups = @(foreach ($c in $codeTools.Controls) { $c })
-    Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq $toolsBar.Controls.Count -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
+    $top = @(foreach ($c in $duck.Controls) { $c.Caption -replace '&', '' })
+    Check 'The Rubberduck menu is ordered by topic' (($top -join '|') -eq 'Parse|Code|Refactor|Navigate|Unit Tests|Quality|Access and Data|AI|Project|Windows|Settings|Export Diagnostic Report...|About...') ($top -join '|')
+    $parse = @(foreach ($c in (Find-Popup $duck.Controls 'Parse').Controls) { $c.Caption -replace '&', '' }) -join '|'
+    Check 'Parsing is in one menu' ($parse -eq 'All Open Projects|Active Project|Current Module|Cancel Parsing') $parse
+    $all = New-Object System.Collections.ArrayList; function Leaves($controls) { foreach ($c in $controls) { if ($c.Type -eq 10) { if ($c.Controls.Count -eq 0) { [void]$all.Add('EMPTY ' + $c.Caption) }; Leaves $c.Controls } else { [void]$all.Add(($c.Caption -replace '&', '')) } } }
+    Leaves $duck.Controls; $twice = @($all | Group-Object | Where-Object { $_.Count -gt 1 -and $_.Name -notmatch '^(Edit Template|Settings|Current |Remove from |Add to |Insert )' } | ForEach-Object Name); $empty = @($all | Where-Object { $_ -like 'EMPTY*' })
+    Check 'No command appears twice and no menu is empty' ($twice.Count -eq 0 -and $empty.Count -eq 0) (($twice + $empty) -join ', ')
     $lines = $vbe.ActiveCodePane.CodeModule.CountOfLines
     $tool = Find-Control (Find-Popup $codeTools.Controls 'Line Numbers').Controls 'Add to Procedure'
     $before = $vbe.ActiveCodePane.CodeModule.Lines(1, $lines)
@@ -442,7 +449,7 @@ try {
     $module.ReplaceLine($start + 1, "Dim flatLine As Long")   # deliberately not indented
     $logPath = Join-Path $env:LOCALAPPDATA 'Rubberduck\Logs\Rubberduck.log'
     $logMark = (Get-Item $logPath).Length
-    $refresh = Find-Control $vbe.CommandBars.Item('Menu Bar').Controls '*Refresh*'
+    $refresh = Find-Control $vbe.CommandBars.Item('Menu Bar').Controls 'All Open Projects'
     $refresh.Execute()
     $parsed = Wait-Until {
         $fs = [IO.File]::Open($logPath, 'Open', 'Read', 'ReadWrite'); [void]$fs.Seek($logMark, 'Begin')
@@ -550,10 +557,10 @@ try {
     }
 
     # --- tools that open a window
-    function Tool([string]$group, [string]$title) { foreach ($c in (Bars $vbe 'Rubberduck Code Tools')[0].Controls) { if ($c.Caption -eq $group) { foreach ($t in $c.Controls) { if ($t.Caption -eq $title) { return $t } } } } }
-    foreach ($item in @(@('SQL', 'Run SQL...', 'Rubberduck - Run SQL (read only)'), @('SQL', 'Check Saved Queries and Links', 'Rubberduck - Saved Queries and Links'), @('Access', 'Find Unused Objects and Fields', 'Rubberduck - Names that Occur Nowhere'),
-            @('Access', 'Project Guide for AI Tools (AGENTS.md)', 'Rubberduck - AGENTS'), @('Access', 'Where Used...', 'Rubberduck - Where Used'), @('Access', 'Rename in Application...', 'Rubberduck - Rename in Application'), @('Access', 'Build...', 'Rubberduck - Build'), @('Editing', 'Edit Selected Lines...', 'Rubberduck - Edit 1 Lines'),
-            @('History', 'Versions of Module...', ("Rubberduck - Versions of " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Checks', 'Error Handling of Module', ("Rubberduck - Error Handling - " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Appearance', 'VBE Icon...', 'Rubberduck - VBE Icon'), @('AI', 'Settings...', 'Rubberduck - AI Settings'))) {
+    function Tool([string]$group, [string]$title) { $where = if ($group -in 'Windows', 'AI') { Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Rubberduck' } else { (Bars $vbe 'Rubberduck Code Tools')[0] }; foreach ($t in (Find-Popup $where.Controls $group).Controls) { if ($t.Caption -eq $title) { return $t } } }
+    foreach ($item in @(@('SQL', 'Run SQL...', 'Rubberduck - Run SQL (read only)'), @('SQL', 'Check Saved Queries and Links', 'Rubberduck - Saved Queries and Links'), @('Application', 'Find Unused Objects and Fields', 'Rubberduck - Names that Occur Nowhere'),
+            @('Git', 'Project Guide for AI Tools (AGENTS.md)', 'Rubberduck - AGENTS'), @('Application', 'Where Used...', 'Rubberduck - Where Used'), @('Application', 'Rename in Application...', 'Rubberduck - Rename in Application'), @('Application', 'Build...', 'Rubberduck - Build'), @('Editing', 'Edit Selected Lines...', 'Rubberduck - Edit Line'),
+            @('History', 'Versions of Module...', ("Rubberduck - Versions of " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Checks', 'Error Handling of Module', ("Rubberduck - Error Handling - " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Windows', 'VBE Icon...', 'Rubberduck - VBE Icon'), @('AI', 'Settings...', 'Rubberduck - AI Settings'))) {
         $button = Tool $item[0] $item[1]
         if ($button) { $button.Execute() }
         Check "$($item[0]) > $($item[1]) opens" (Wait-Until { [UiIcon]::Find($item[2]) -ne [IntPtr]::Zero } 25)
@@ -561,6 +568,16 @@ try {
         if ($window -ne [IntPtr]::Zero) { [void][UiIcon]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
         [void](Wait-Until { [UiIcon]::Find($item[2]) -eq [IntPtr]::Zero } 8)
     }
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    # Keys in a window next to the VBE: F5 runs the SQL (not VBA), Esc closes
+    (Tool 'SQL' 'Run SQL...').Execute(); [void](Wait-Until { [UiIcon]::Find('Rubberduck - Run SQL (read only)') -ne [IntPtr]::Zero } 10); Start-Sleep 1
+    [System.Windows.Forms.SendKeys]::SendWait('SELECT 1 AS One, 2 AS Two'); Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{F5}'); Start-Sleep 2
+    $sqlWindow = [UiIcon]::Find('Rubberduck - Run SQL (read only)')
+    $found = [System.Windows.Automation.AutomationElement]::FromHandle($sqlWindow).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, '1 records')))
+    Check 'F5 runs the SQL in its window' ($null -ne $found)
+    [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep 1
+    Check 'Tab and Esc work in a window next to the VBE' ([UiIcon]::Find('Rubberduck - Run SQL (read only)') -eq [IntPtr]::Zero)
+
     # Alt+Enter: waits for the parser, then shows the results of the caret's line
     [void][UiInput]::Foreground($hwnd); Start-Sleep 1
     $vbe.ActiveCodePane.SetSelection(1, 1, 1, 1); $vbe.ActiveCodePane.Window.SetFocus(); Start-Sleep 1

@@ -17,6 +17,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
     {
         CodeExplorer,
         RegexSearchReplace,
+        RegexAssistant,
         FindSymbol,
         FindAllReferences,
         FindImplementations

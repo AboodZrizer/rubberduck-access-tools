@@ -10,6 +10,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         {
         }
 
+        public override bool BeginGroup => true;
         public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.UnitTesting;
     }
 

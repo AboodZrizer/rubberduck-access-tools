@@ -13,19 +13,33 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
 
     public enum RubberduckMenuItemDisplayOrder
     {
-        Refresh,
-        CancelParsing,
-        ParseCurrentModule,
-        ParseActiveProject,
-        CodeTools,
-        UnitTesting,
+        Parse,
+        Code,
         Refactorings,
         Navigate,
-        Tools,
+        UnitTesting,
+        Quality,
+        Access,
+        Ai,
+        Project,
         Windows,
-        CodeInspections,
         Settings,
-        About,
         Diagnostics,
+        About,
+    }
+
+    public enum ParseMenuItemDisplayOrder
+    {
+        Refresh,
+        ParseActiveProject,
+        ParseCurrentModule,
+        CancelParsing,
+    }
+
+    public enum QualityMenuItemDisplayOrder
+    {
+        CodeInspections,
+        ToDoExplorer,
+        CodeMetrics,
     }
 }

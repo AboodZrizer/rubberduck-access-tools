@@ -91,7 +91,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
             }
         }
 
-        public void Initialize()
+        public virtual void Initialize()
         {
             if (Parent == null)
             {
@@ -111,7 +111,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
             EvaluateCanExecuteAsync(null, CancellationToken.None).Wait();
         }
 
-        public void RemoveMenu()
+        public virtual void RemoveMenu()
         {
             Logger.Debug($"Removing menu {_key}.");
             RemoveChildren();
@@ -172,6 +172,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
 
             item.Parent = Item.Controls;
             item.Initialize();
+            item.Item.BeginsGroup = item.BeginGroup;
             return item.Item;
         }
 

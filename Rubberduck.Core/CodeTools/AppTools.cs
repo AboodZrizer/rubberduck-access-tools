@@ -317,8 +317,9 @@ namespace Rubberduck.CodeTools
 
         public IEnumerable<CodeTool> Tools()
         {
-            yield return new CodeTool("Access", "Where Used...", WhereUsed);
-            yield return new CodeTool("Access", "Rename in Application...", Rename);
+            if (!AccessApplication.IsHost) yield break;
+            yield return new CodeTool("Application", "Where Used...", WhereUsed);
+            yield return new CodeTool("Application", "Rename in Application...", Rename);
         }
 
         private AppTarget AskTarget(string title, DbSchema schema)
@@ -469,7 +470,7 @@ namespace Rubberduck.CodeTools
     {
         public static IReadOnlyList<AppHit> Ask(AppTarget target, string newName, IReadOnlyList<AppHit> hits, IReadOnlyList<string> relations)
         {
-            using (var form = new Form { Text = $"Rubberduck - Rename {target.Title} to {newName}", Size = new Size(1080, 620), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, MinimizeBox = false, Font = SystemFonts.MessageBoxFont, Padding = new Padding(8) })
+            using (var form = new ToolForm { Text = $"Rubberduck - Rename {target.Title} to {newName}", Size = new Size(1080, 620), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, MinimizeBox = false, Font = SystemFonts.MessageBoxFont, Padding = new Padding(8) })
             {
                 var list = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, Dock = DockStyle.Fill, ShowItemToolTips = true, AccessibleName = "Changes" };
                 list.Columns.Add("Place", 250);

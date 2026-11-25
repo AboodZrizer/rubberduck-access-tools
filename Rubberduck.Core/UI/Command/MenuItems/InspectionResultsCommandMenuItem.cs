@@ -11,6 +11,6 @@ namespace Rubberduck.UI.Command.MenuItems
         }
 
         public override string Key => "RubberduckMenu_CodeInspections";
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.CodeInspections;
+        public override int DisplayOrder => (int)QualityMenuItemDisplayOrder.CodeInspections;
     }
 }

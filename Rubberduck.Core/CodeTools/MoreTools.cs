@@ -26,7 +26,7 @@ using Timer = System.Windows.Forms.Timer;
 namespace Rubberduck.CodeTools
 {
     /// <summary>Shows differences; optionally with a button that applies them.</summary>
-    internal sealed class DiffForm : Form
+    internal sealed class DiffForm : ToolForm
     {
         private readonly RichTextBox _box = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, Font = new Font("Consolas", 9.5f), BackColor = SystemColors.Window, DetectUrls = false, AccessibleName = "Differences" };
 
@@ -58,6 +58,11 @@ namespace Rubberduck.CodeTools
         public static void Fill(RichTextBox box, IReadOnlyList<string> before, IReadOnlyList<string> after)
         {
             box.Clear();
+            if (before.SequenceEqual(after))
+            {
+                box.AppendText("No differences.");
+                return;
+            }
             foreach (var line in TextDiff.Lines(before, after))
             {
                 box.SelectionColor = line == null ? Color.Gray : line.StartsWith("- ") ? Color.Firebrick : line.StartsWith("+ ") ? Color.DarkGreen : box.ForeColor;
@@ -100,7 +105,7 @@ namespace Rubberduck.CodeTools
                 IReadOnlyList<(int Line, string Text)> found;
                 using (var code = pane.CodeModule) found = ErrorChecks.Find(ActiveModuleEditor.Read(code));
                 var form = new TreeForm("Error Handling - " + module.ComponentName);
-                form.AddRoot($"{found.Count} findings", () => found.Select(item => new TreeForm.Item($"Line {item.Line}: {item.Text}", null, () => _navigation.GoTo(module, new Selection(item.Line, 1)))));
+                form.AddRoot(found.Count == 0 ? "Nothing found" : $"{found.Count} findings", () => found.Select(item => new TreeForm.Item($"Line {item.Line}: {item.Text}", null, () => _navigation.GoTo(module, new Selection(item.Line, 1)))));
                 form.Show();
             }
         }
@@ -148,7 +153,7 @@ namespace Rubberduck.CodeTools
                 if (pane == null || pane.IsWrappingNullReference) throw new InvalidOperationException("No code window is open.");
                 var selection = pane.Selection;
                 var last = selection.EndLine > selection.StartLine && selection.EndColumn == 1 ? selection.EndLine - 1 : selection.EndLine;
-                var answer = PromptForm.Ask($"Edit {last - selection.StartLine + 1} Lines", ("Insert before each line", ""), ("Insert after each line", ""), ("Find", ""), ("Replace with", ""));
+                var answer = PromptForm.Ask(last == selection.StartLine ? "Edit Line" : $"Edit {last - selection.StartLine + 1} Lines", ("Insert before each line", ""), ("Insert after each line", ""), ("Find", ""), ("Replace with", ""));
                 if (answer == null)
                 {
                     return;
@@ -471,7 +476,7 @@ namespace Rubberduck.CodeTools
     {
         public static string[] Ask(string module, IReadOnlyList<string> files, Func<string, string[]> read, string[] now)
         {
-            using (var form = new Form { Text = "Rubberduck - Versions of " + module, Size = new Size(1000, 620), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, Font = SystemFonts.MessageBoxFont })
+            using (var form = new ToolForm { Text = "Rubberduck - Versions of " + module, Size = new Size(1000, 620), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, Font = SystemFonts.MessageBoxFont })
             {
                 var list = new ListBox { Dock = DockStyle.Left, Width = 170, IntegralHeight = false, AccessibleName = "Versions" };
                 var box = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, Font = new Font("Consolas", 9.5f), BackColor = SystemColors.Window, DetectUrls = false };
@@ -516,7 +521,7 @@ namespace Rubberduck.CodeTools
             yield return new CodeTool("Profiler", "Add Probes to Project", () => Add(true, false));
             yield return new CodeTool("Profiler", "Add Probes with Call Log to Module", () => Add(false, true));
             yield return new CodeTool("Profiler", "Show Times and Coverage", ShowReport);
-            yield return new CodeTool("Profiler", "Reset Times", () => Call("RubberduckProbeReset"));
+            yield return new CodeTool("Profiler", "Reset Times", () => { RequireProbes(); Call("RubberduckProbeReset"); MessageBox.Show("The times start from zero.", "Rubberduck - Profiler"); });
             yield return new CodeTool("Profiler", "Show Call Log", ShowLog);
             yield return new CodeTool("Profiler", "Remove All Probes", Remove);
         }
@@ -600,8 +605,17 @@ namespace Rubberduck.CodeTools
             new TextForm("Times and Coverage", Probes.Report(Convert.ToString(Call("RubberduckProbeReport")), all), "txt").Show();
         }
 
+        private List<string> RequireProbes()
+        {
+            var all = new List<string>();
+            EachModule((component, module) => all.AddRange(Probes.Names(ActiveModuleEditor.Read(module))));
+            if (all.Count == 0) throw new InvalidOperationException("There are no probes. Add them first, then run the code.");
+            return all;
+        }
+
         private void ShowLog()
         {
+            RequireProbes();
             var path = Convert.ToString(Call("RubberduckProbeLog"));
             new TextForm("Call Log", _files.File.Exists(path) ? _files.File.ReadAllText(path, Encoding.Default) : "No calls are logged.", "log").Show();
         }
@@ -649,9 +663,10 @@ namespace Rubberduck.CodeTools
 
         public IEnumerable<CodeTool> Tools()
         {
-            yield return new CodeTool("Access", "Compare and Merge with Git Folder...", Compare);
-            yield return new CodeTool("Access", "Find Unused Objects and Fields", FindUnused);
-            yield return new CodeTool("Access", "Build...", Build);
+            if (!AccessApplication.IsHost) yield break;
+            yield return new CodeTool("Git", "Compare and Merge with Git Folder...", Compare);
+            yield return new CodeTool("Application", "Find Unused Objects and Fields", FindUnused);
+            yield return new CodeTool("Application", "Build...", Build);
             yield return new CodeTool("SQL", "Run SQL...", RunSql);
             yield return new CodeTool("SQL", "Check Saved Queries and Links", CheckQueries);
         }
@@ -939,7 +954,7 @@ namespace Rubberduck.CodeTools
 
         public static IReadOnlyList<Item> Ask(IReadOnlyList<Item> items)
         {
-            using (var form = new Form { Text = "Rubberduck - Compare", Size = new Size(1100, 640), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, Font = SystemFonts.MessageBoxFont })
+            using (var form = new ToolForm { Text = "Rubberduck - Compare", Size = new Size(1100, 640), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false, Font = SystemFonts.MessageBoxFont })
             {
                 var list = new ListView { View = View.Details, CheckBoxes = true, FullRowSelect = true, MultiSelect = false, HideSelection = false, Dock = DockStyle.Left, Width = 380, AccessibleName = "Differences" };
                 list.Columns.Add("Object", 230);
@@ -964,7 +979,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>Runs a SELECT of the open database and shows the records; nothing is changed.</summary>
-    internal sealed class SqlRunForm : Form
+    internal sealed class SqlRunForm : ToolForm
     {
         private readonly TextBox _sql = new TextBox { Multiline = true, Dock = DockStyle.Top, Height = 120, ScrollBars = ScrollBars.Both, Font = new Font("Consolas", 10), AccessibleName = "SQL" };
         private readonly DataGridView _grid = new DataGridView { Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false, BackgroundColor = SystemColors.Window, AccessibleName = "Records" };
@@ -978,14 +993,17 @@ namespace Rubberduck.CodeTools
             Size = new Size(900, 600);
             StartPosition = FormStartPosition.CenterScreen;
             _sql.Text = sql;
-            var run = new Button { Text = "Run (F5)", Dock = DockStyle.Top, Height = 28 };
+            var run = new Button { Text = "Run (F5)" };
+            var bar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
+            bar.Controls.Add(run);
             run.Click += (s, e) => Run();
             KeyPreview = true;
             KeyDown += (s, e) => { if (e.KeyCode == Keys.F5) { e.Handled = true; Run(); } };
             _grid.DataError += (s, e) => e.ThrowException = false;
             Controls.Add(_grid);
-            Controls.Add(run);
+            Controls.Add(bar);
             Controls.Add(_sql);
+            ActiveControl = _sql;
             Controls.Add(_status);
         }
 

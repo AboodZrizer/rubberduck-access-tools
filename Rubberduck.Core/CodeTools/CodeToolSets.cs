@@ -549,7 +549,7 @@ namespace Rubberduck.CodeTools
             yield return new CodeTool("Analysis", "Call Hierarchy of Procedure", ShowCallHierarchy);
             yield return new CodeTool("Analysis", "Module Dependencies and Cycles", ShowDependencies);
             yield return new CodeTool("Analysis", "Project Documentation (Markdown)", ShowDocumentation);
-            yield return new CodeTool("Analysis", "Inspection Options...", EditInspectionOptions);
+            yield return new CodeTool("Checks", "Inspection Options...", EditInspectionOptions);
         }
 
         private Declaration CurrentProcedure()
@@ -591,7 +591,7 @@ namespace Rubberduck.CodeTools
 
         private IEnumerable<Declaration> Callees(Declaration procedure) =>
             _state.DeclarationFinder.IdentifierReferences(procedure.QualifiedName.QualifiedModuleName)
-                .Where(reference => procedure.Equals(reference.ParentScoping) && reference.Declaration.IsUserDefined)
+                .Where(reference => procedure.Equals(reference.ParentScoping) && reference.Declaration.IsUserDefined && !procedure.Equals(reference.Declaration))
                 .Select(reference => reference.Declaration).OfType<ModuleBodyElementDeclaration>().Distinct()
                 .OrderBy(d => d.ComponentName).ThenBy(d => d.IdentifierName);
 
@@ -642,12 +642,16 @@ namespace Rubberduck.CodeTools
         private static void EditInspectionOptions()
         {
             var options = InspectionOptions.Load(new FileSystem(), InspectionOptions.DefaultPath);
-            using (var form = new Form { Text = "Rubberduck - Inspection Options", Size = new Size(460, 420), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false })
+            using (var form = new ToolForm { Text = "Rubberduck - Inspection Options", Size = new Size(460, 420), StartPosition = FormStartPosition.CenterScreen, ShowInTaskbar = false })
             using (var grid = new PropertyGrid { Dock = DockStyle.Fill, SelectedObject = options })
-            using (var ok = new Button { Text = "OK", Dock = DockStyle.Bottom, DialogResult = DialogResult.OK })
+            using (var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft })
             {
+                var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
+                buttons.Controls.AddRange(new Control[] { cancel, ok });
                 form.Controls.Add(grid);
-                form.Controls.Add(ok);
+                form.Controls.Add(buttons);
+                form.CancelButton = cancel;
                 if (form.ShowDialog() == DialogResult.OK)
                 {
                     options.Save();

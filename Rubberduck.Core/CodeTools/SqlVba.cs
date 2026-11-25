@@ -252,7 +252,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>SQL on top, VBA below; each side converts to the other.</summary>
-    internal sealed class SqlVbaForm : Form
+    internal sealed class SqlVbaForm : ToolForm
     {
         private static readonly (string Title, SqlVbaStyle Style)[] Styles =
         {
@@ -270,7 +270,6 @@ namespace Rubberduck.CodeTools
             Text = "Rubberduck - SQL / VBA Converter";
             Size = new Size(900, 680);
             StartPosition = FormStartPosition.CenterScreen;
-            TopMost = true;
             Font = SystemFonts.MessageBoxFont;
 
             var style = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 230, AccessibleName = "Code" };

@@ -16,12 +16,47 @@ using Rubberduck.VBEditor.SafeComWrappers.Abstract;
 
 namespace Rubberduck.UI.Command.MenuItems.ParentMenus
 {
-    /// <summary>One drop-down per group of code tools; rebuilt when the tools (e.g. the snippets) change.</summary>
+    /// <summary>The menus of the code tools by topic: each topic has one or more groups of tools.</summary>
+    internal static class ToolTopics
+    {
+        public const string Code = "Code", Quality = "Quality", Access = "Access", Ai = "AI", Windows = "Windows";
+
+        private static readonly (string Topic, string[] Groups)[] All =
+        {
+            (Code, new[] { "Editing", "Snippets", "Error Handler", "Headers", "Line Numbers", "History" }),
+            (Quality, new[] { "Checks", "Analysis", "Profiler" }),
+            (Access, new[] { "Application", "Git", "Database", "SQL" }),
+            (Ai, new[] { "AI" }),
+            (Windows, new[] { "Appearance" })
+        };
+
+        /// <summary>Tools that come from several sets: the usual order of work, the dangerous and rare ones last.</summary>
+        private static readonly string[] Titles =
+        {
+            "Where Used", "Rename in", "Find Unused", "Scan Forms", "Build",
+            "Export Application", "Compare and", "Import Application", "Export Everything", "Export Options", "Project Guide",
+            "Quick Fixes", "Error Handling of", "Make API", "Convert to Late", "Inspection Options",
+            "Insert in", "Remove from", "Edit Template", "Add Module with",
+            "Run SQL", "Check Saved", "Check SQL", "SQL to VBA", "Selected VBA",
+            "Database Explorer", "Generate", "External"
+        };
+
+        /// <summary>The topics of the toolbar.</summary>
+        public static readonly IReadOnlyList<string> Toolbar = new[] { Code, Quality, Access, Ai };
+
+        public static string Of(string group) => All.FirstOrDefault(topic => topic.Groups.Contains(group)).Topic ?? Code;
+        public static int Order(string group) => Array.IndexOf(All.SelectMany(topic => topic.Groups).ToArray(), group);
+        public static int TitleOrder(string title) => Array.FindIndex(Titles, start => title.StartsWith(start, StringComparison.Ordinal));
+        public static bool HasGroups(string topic) => All.First(item => item.Topic == topic).Groups.Length > 1;
+    }
+
+    /// <summary>The drop-downs of one or more topics; rebuilt when the tools (e.g. the snippets) change.</summary>
     internal sealed class CodeToolsMenuContent
     {
         private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
         private readonly IReadOnlyList<ICodeToolSet> _sets;
         private readonly string _key;
+        private readonly string _topic;
         private readonly Func<ICommandBarControls> _target;
         private readonly List<ICommandBarPopup> _groups = new List<ICommandBarPopup>();
         private readonly List<ICommandBarControls> _groupControls = new List<ICommandBarControls>();
@@ -31,8 +66,10 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         private int _version;
 
         /// <param name="key">Makes the buttons' tags unique: Office raises Click for every button with the same tag.</param>
-        public CodeToolsMenuContent(IEnumerable<ICodeToolSet> sets, string key, Func<ICommandBarControls> target)
+        /// <param name="topic">Only this topic, without a drop-down of its own; null for the topics of the toolbar.</param>
+        public CodeToolsMenuContent(IEnumerable<ICodeToolSet> sets, string key, string topic, Func<ICommandBarControls> target)
         {
+            _topic = topic;
             _sets = sets.ToList();
             _key = key;
             _target = target;
@@ -47,8 +84,9 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
 
         private void Refresh()
         {
-            var groups = _sets.SelectMany(set => set.Tools()).GroupBy(tool => tool.Group).ToList();
-            var content = string.Join("\n", groups.SelectMany(group => group.Select(tool => group.Key + "\t" + tool.Title)));
+            var topics = _sets.SelectMany(set => set.Tools()).OrderBy(tool => ToolTopics.Order(tool.Group)).ThenBy(tool => ToolTopics.TitleOrder(tool.Title)).GroupBy(tool => ToolTopics.Of(tool.Group))
+                .Where(topic => _topic == null ? ToolTopics.Toolbar.Contains(topic.Key) : topic.Key == _topic).ToList();
+            var content = string.Join("\n", topics.SelectMany(topic => topic.Select(tool => tool.Group + "\t" + tool.Title)));
             if (content == _built)
             {
                 return;
@@ -58,26 +96,45 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
             _version++;
             using (var controls = _target())
             {
-                foreach (var group in groups)
+                foreach (var topic in topics)
                 {
-                    var popup = controls.AddPopup();
-                    popup.Caption = group.Key;
-                    popup.Tag = _key + "::" + group.Key;
-                    _groups.Add(popup);
-                    var children = popup.Controls;
-                    _groupControls.Add(children);
-                    foreach (var tool in group)
+                    var parent = _topic == null ? AddPopup(controls, topic.Key, false) : controls;
+                    var first = _topic != null;
+                    foreach (var group in topic.GroupBy(tool => tool.Group))
                     {
-                        var button = children.AddButton();
-                        var tag = $"{_key}::{_version}.{_tools.Count}";
-                        button.Caption = tool.Title.Replace("&", "&&");
-                        button.Tag = tag;
-                        button.Click += OnClick;
-                        _tools.Add(tag, tool);
-                        _buttons.Add(button);
+                        var target = ToolTopics.HasGroups(topic.Key) ? AddPopup(parent, group.Key, first) : parent;
+                        foreach (var tool in group)
+                        {
+                            AddButton(target, tool, first && target == parent);
+                            first = false;
+                        }
                     }
                 }
             }
+        }
+
+        private ICommandBarControls AddPopup(ICommandBarControls parent, string caption, bool beginsGroup)
+        {
+            var popup = parent.AddPopup();
+            popup.Caption = caption;
+            popup.Tag = _key + "::" + caption;
+            popup.BeginsGroup = beginsGroup;
+            _groups.Add(popup);
+            var children = popup.Controls;
+            _groupControls.Add(children);
+            return children;
+        }
+
+        private void AddButton(ICommandBarControls parent, CodeTool tool, bool beginsGroup)
+        {
+            var button = parent.AddButton();
+            var tag = $"{_key}::{_version}.{_tools.Count}";
+            button.Caption = tool.Title.Replace("&", "&&");
+            button.Tag = tag;
+            button.BeginsGroup = beginsGroup;
+            button.Click += OnClick;
+            _tools.Add(tag, tool);
+            _buttons.Add(button);
         }
 
         private void OnClick(object sender, CommandBarButtonClickEventArgs e)
@@ -110,7 +167,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
                 button.Dispose();
             }
             _groupControls.ForEach(controls => controls.Dispose());
-            foreach (var group in _groups)
+            foreach (var group in Enumerable.Reverse(_groups)) // the inner ones first
             {
                 group.Delete();
                 group.Dispose();
@@ -123,60 +180,66 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         }
     }
 
-    /// <summary>Rubberduck > Code Tools.</summary>
-    public sealed class CodeToolsParentMenu : IParentMenuItem
+    /// <summary>A menu with commands, followed by the code tools of its topic.</summary>
+    public abstract class ToolTopicMenu : ParentMenuItemBase
     {
-        private const string MenuKey = "RubberduckMenu_CodeTools";
         private readonly CodeToolsMenuContent _content;
 
-        public CodeToolsParentMenu(IEnumerable<ICodeToolSet> sets)
+        protected ToolTopicMenu(IUiDispatcher dispatcher, string key, IEnumerable<IMenuItem> items, IEnumerable<ICodeToolSet> sets, string topic)
+            : base(dispatcher, key, items)
         {
-            _content = new CodeToolsMenuContent(sets, MenuKey, () => Item.Controls);
+            _content = new CodeToolsMenuContent(sets, key, topic, () => Item.Controls);
         }
 
-        public ICommandBarControls Parent { get; set; }
-        public ICommandBarPopup Item { get; private set; }
-        public string Key => MenuKey;
-        public Func<string> Caption => () => RubberduckMenus.ResourceManager.GetString(MenuKey, CultureInfo.CurrentUICulture);
-        public Func<string> ToolTipText => () => string.Empty;
-        public bool BeginGroup => false;
-        public int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.CodeTools;
-
-        public void Initialize()
+        public override void Initialize()
         {
-            Item = Parent.AddPopup();
-            Item.Tag = MenuKey;
-            Item.Caption = Caption();
-            _content.Build();
-        }
-
-        public void Localize()
-        {
+            base.Initialize();
             if (Item != null)
             {
-                Item.Caption = Caption();
+                _content.Build();
             }
         }
 
-        public void RemoveMenu()
+        public override void RemoveMenu()
         {
-            if (Item == null)
-            {
-                return;
-            }
             _content.Remove();
-            Item.Delete();
-            Item.Dispose();
-            Item = null;
-        }
-
-        public Task EvaluateCanExecuteAsync(RubberduckParserState state, CancellationToken token)
-        {
-            return Task.CompletedTask;
+            base.RemoveMenu();
         }
     }
 
-    /// <summary>"Rubberduck Code Tools" toolbar: the same drop-downs as Rubberduck > Code Tools.</summary>
+    public class ParseParentMenu : ParentMenuItemBase
+    {
+        public ParseParentMenu(IEnumerable<IMenuItem> items, IUiDispatcher dispatcher) : base(dispatcher, "RubberduckMenu_Parse", items) { }
+        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Parse;
+    }
+
+    public class CodeParentMenu : ToolTopicMenu
+    {
+        public CodeParentMenu(IEnumerable<IMenuItem> items, IEnumerable<ICodeToolSet> sets, IUiDispatcher dispatcher) : base(dispatcher, "RubberduckMenu_Code", items, sets, ToolTopics.Code) { }
+        public override bool BeginGroup => true;
+        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Code;
+    }
+
+    public class QualityParentMenu : ToolTopicMenu
+    {
+        public QualityParentMenu(IEnumerable<IMenuItem> items, IEnumerable<ICodeToolSet> sets, IUiDispatcher dispatcher) : base(dispatcher, "RubberduckMenu_Quality", items, sets, ToolTopics.Quality) { }
+        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Quality;
+    }
+
+    public class AccessParentMenu : ToolTopicMenu
+    {
+        public AccessParentMenu(IEnumerable<IMenuItem> items, IEnumerable<ICodeToolSet> sets, IUiDispatcher dispatcher) : base(dispatcher, "RubberduckMenu_Access", items, sets, ToolTopics.Access) { }
+        public override bool BeginGroup => true;
+        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Access;
+    }
+
+    public class AiParentMenu : ToolTopicMenu
+    {
+        public AiParentMenu(IEnumerable<IMenuItem> items, IEnumerable<ICodeToolSet> sets, IUiDispatcher dispatcher) : base(dispatcher, "RubberduckMenu_Ai", items, sets, ToolTopics.Ai) { }
+        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Ai;
+    }
+
+    /// <summary>"Rubberduck Code Tools" toolbar: the topics of the Rubberduck menu.</summary>
     public sealed class CodeToolsCommandBar : AppCommandBarBase, IDisposable
     {
         public const string ToolbarName = "Rubberduck Code Tools";
@@ -186,7 +249,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         public CodeToolsCommandBar(IEnumerable<ICodeToolSet> sets, IUiDispatcher uiDispatcher)
             : base(ToolbarName, CommandBarPosition.Top, new ICommandMenuItem[0], uiDispatcher)
         {
-            _content = new CodeToolsMenuContent(sets, "CodeToolsToolbar", () => Item.Controls);
+            _content = new CodeToolsMenuContent(sets, "CodeToolsToolbar", null, () => Item.Controls);
         }
 
         public override void Initialize()
@@ -205,6 +268,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
                 return;
             }
             _isDisposed = true;
+            ToolFormKeys.CloseAll();
             _content.Remove();
             RemoveCommandBar();
         }

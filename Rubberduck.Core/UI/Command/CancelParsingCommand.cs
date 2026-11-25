@@ -38,7 +38,8 @@ namespace Rubberduck.UI.Command
         }
 
         public override string Key => "RubberduckMenu_CancelParsing";
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.CancelParsing;
+        public override bool BeginGroup => true;
+        public override int DisplayOrder => (int)ParseMenuItemDisplayOrder.CancelParsing;
         public override bool EvaluateCanExecute(RubberduckParserState state) =>
             state != null && state.Status >= ParserState.Started && state.Status < ParserState.Ready;
     }

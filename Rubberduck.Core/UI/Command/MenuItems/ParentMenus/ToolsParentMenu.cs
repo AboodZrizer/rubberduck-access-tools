@@ -10,15 +10,12 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         {
         }
 
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Tools;
+        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Project;
     }
 
     public enum ToolsMenuItemDisplayOrder
     {
-        CodeMetrics,
-        ToDoExplorer,
-        RegexAssistant,
-        ExportAll,
-        AddRemoveReferences
+        AddRemoveReferences,
+        ExportAll
     }
 }

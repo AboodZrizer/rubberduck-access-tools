@@ -8,7 +8,7 @@ using Rubberduck.Parsing.Symbols;
 namespace Rubberduck.CodeTools
 {
     /// <summary>Type to find any declaration; Enter or double-click goes there.</summary>
-    internal sealed class SymbolSearchForm : Form
+    internal sealed class SymbolSearchForm : ToolForm
     {
         private readonly TextBox _text = new TextBox { Dock = DockStyle.Top };
         private readonly ListBox _list = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false };
@@ -116,9 +116,9 @@ namespace Rubberduck.CodeTools
     {
         public static string[] Ask(string title, params PromptField[] fields)
         {
-            using (var form = new Form { Text = "Rubberduck - " + title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
+            using (var form = new ToolForm { Text = "Rubberduck - " + title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(14) })
             {
-                var table = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
+                var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 2 };
                 var boxes = fields.Select(field => field.CreateControl()).ToArray();
                 for (var i = 0; i < fields.Length; i++)
                 {
@@ -127,7 +127,7 @@ namespace Rubberduck.CodeTools
                 }
                 var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
                 var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-                var buttons = new FlowLayoutPanel { AutoSize = true };
+                var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0) };
                 buttons.Controls.Add(ok);
                 buttons.Controls.Add(cancel);
                 table.Controls.Add(buttons, 1, fields.Length);
@@ -150,7 +150,7 @@ namespace Rubberduck.CodeTools
         /// <summary>The chosen fields, empty for no search, or null when cancelled.</summary>
         public static List<(DbField Field, SearchMatch Match)> Ask(DbTable table)
         {
-            using (var form = new Form { Text = "Rubberduck - Search Fields of " + table.Name, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, Size = new Size(560, 460), Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
+            using (var form = new ToolForm { Text = "Rubberduck - Search Fields of " + table.Name, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, Size = new Size(560, 460), Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
             {
                 var grid = new DataGridView { Dock = DockStyle.Fill, AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false, AllowUserToResizeRows = false, EditMode = DataGridViewEditMode.EditOnEnter, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = SystemColors.Window, AccessibleName = "Search fields" };
                 grid.Columns.Add(new DataGridViewCheckBoxColumn { HeaderText = "Search", FillWeight = 35 });
@@ -186,7 +186,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>A tree whose branches are filled when they are opened; double-click runs the item's action.</summary>
-    internal sealed class TreeForm : Form
+    internal sealed class TreeForm : ToolForm
     {
         public sealed class Item
         {
@@ -209,7 +209,6 @@ namespace Rubberduck.CodeTools
             Text = "Rubberduck - " + title;
             Size = new Size(520, 480);
             StartPosition = FormStartPosition.CenterScreen;
-            TopMost = true;
             Font = SystemFonts.MessageBoxFont;
             Controls.Add(_tree);
             _tree.BeforeExpand += (s, e) => Expand(e.Node);
@@ -250,7 +249,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>Read-only text with Copy and Save.</summary>
-    internal sealed class TextForm : Form
+    internal sealed class TextForm : ToolForm
     {
         public TextForm(string title, string text, string extension)
         {

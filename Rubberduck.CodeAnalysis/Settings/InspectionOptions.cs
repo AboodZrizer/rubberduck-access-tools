@@ -61,19 +61,19 @@ namespace Rubberduck.CodeAnalysis.Settings
     /// <summary>Limits and rules of the configurable inspections; per user, in %APPDATA%\Rubberduck\InspectionOptions.xml.</summary>
     public sealed class InspectionOptions
     {
-        [Category("Complexity"), Description("Cyclomatic complexity above which a procedure is reported.")]
+        [Category("Complexity"), DisplayName("Max complexity"), Description("Cyclomatic complexity above which a procedure is reported.")]
         public int MaxComplexity { get; set; } = 15;
 
-        [Category("Complexity"), Description("Number of lines above which a procedure is reported.")]
+        [Category("Complexity"), DisplayName("Max procedure lines"), Description("Number of lines above which a procedure is reported.")]
         public int MaxProcedureLines { get; set; } = 120;
 
-        [Category("Complexity"), Description("Nesting level above which a procedure is reported.")]
+        [Category("Complexity"), DisplayName("Max nesting"), Description("Nesting level above which a procedure is reported.")]
         public int MaxNesting { get; set; } = 5;
 
-        [Category("Performance"), Description("After small edits, re-run most inspections only on changed modules and the modules related to them.")]
+        [Category("Performance"), DisplayName("Incremental inspections"), Description("After small edits, re-run most inspections only on changed modules and the modules related to them.")]
         public bool IncrementalInspections { get; set; } = true;
 
-        [Category("Naming"), Description("Names must satisfy every rule that applies to them.")]
+        [Category("Naming"), DisplayName("Naming rules"), Description("Names must satisfy every rule that applies to them.")]
         public List<NamingRule> NamingRules { get; set; } = new List<NamingRule>();
 
         private static readonly XmlSerializer Serializer = new XmlSerializer(typeof(InspectionOptions));

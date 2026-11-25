@@ -89,6 +89,9 @@ namespace Rubberduck.CodeTools
             (2, "forms", ".form.txt", "AllForms"), (3, "reports", ".report.txt", "AllReports"), (4, "macros", ".macro.txt", "AllMacros"), (5, "modules", ".bas.txt", "AllModules")
         };
 
+        /// <summary>False e.g. in Excel, where the Access tools are not shown.</summary>
+        public static bool IsHost { get; } = System.Diagnostics.Process.GetCurrentProcess().ProcessName.Equals("MSACCESS", StringComparison.OrdinalIgnoreCase);
+
         public object Application =>
             _application() ?? throw new InvalidOperationException("This tool needs Microsoft Access.");
 
@@ -321,13 +324,14 @@ namespace Rubberduck.CodeTools
 
         public IEnumerable<CodeTool> Tools()
         {
-            yield return new CodeTool("Access", "Export Application for Git...", () => Export(true));
-            yield return new CodeTool("Access", "Export Everything Again for Git...", () => Export(false));
-            yield return new CodeTool("Access", "Export Options of Git Folder...", EditOptions);
-            yield return new CodeTool("Access", "Project Guide for AI Tools (AGENTS.md)", ShowGuide);
+            if (!AccessApplication.IsHost) yield break;
+            yield return new CodeTool("Git", "Export Application for Git...", () => Export(true));
+            yield return new CodeTool("Git", "Export Everything Again for Git...", () => Export(false));
+            yield return new CodeTool("Git", "Export Options of Git Folder...", EditOptions);
+            yield return new CodeTool("Git", "Project Guide for AI Tools (AGENTS.md)", ShowGuide);
             yield return new CodeTool("Error Handler", "Add Module with All DAO and ODBC Messages", AddErrorText);
-            yield return new CodeTool("Access", "Import Application from Git Folder...", Import);
-            yield return new CodeTool("Access", "Scan Forms, Reports and Macros for Used Procedures", ScanUsages);
+            yield return new CodeTool("Git", "Import Application from Git Folder...", Import);
+            yield return new CodeTool("Application", "Scan Forms, Reports and Macros for Used Procedures", ScanUsages);
             yield return new CodeTool("Database", "Database Explorer", ShowExplorer);
             yield return new CodeTool("SQL", "SQL to VBA Converter...", () => ShowConverter(false));
             yield return new CodeTool("SQL", "Selected VBA to SQL...", () => ShowConverter(true));
@@ -341,10 +345,7 @@ namespace Rubberduck.CodeTools
 
         internal static string AskFolder(string description)
         {
-            using (var dialog = new FolderBrowserDialog { Description = description })
-            {
-                return dialog.ShowDialog() == DialogResult.OK ? dialog.SelectedPath : null;
-            }
+            return FolderPicker.Ask(description);
         }
 
         private static void Report(string title, string text) => MessageBox.Show(text, "Rubberduck - " + title);

@@ -212,7 +212,7 @@ namespace Rubberduck.CodeTools
 
         public const string ClassCode =
 @"Option Explicit
-'Inserted by Rubberduck > Code Tools > Profiler; remove it there.
+'Inserted by Rubberduck > Quality > Profiler; remove it there.
 Private mName As String
 Private mStart As Currency
 
@@ -240,7 +240,7 @@ End Sub
 
         public static string ModuleCode(bool log) =>
 @"Option Explicit
-'Inserted by Rubberduck > Code Tools > Profiler; remove it there.
+'Inserted by Rubberduck > Quality > Profiler; remove it there.
 Private Declare PtrSafe Function QueryPerformanceCounter Lib ""kernel32"" (ByRef count As Currency) As Long
 Private Declare PtrSafe Function QueryPerformanceFrequency Lib ""kernel32"" (ByRef frequency As Currency) As Long
 Public Const LogCalls As Boolean = " + log + @"

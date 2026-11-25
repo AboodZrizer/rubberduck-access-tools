@@ -8,6 +8,6 @@ namespace Rubberduck.UI.Command.MenuItems
         {
         }
         public override string Key => "RubberduckMenu_Refresh";
-        public override int DisplayOrder => (int)RubberduckMenuItemDisplayOrder.Refresh;
+        public override int DisplayOrder => (int)ParseMenuItemDisplayOrder.Refresh;
     }
 }

@@ -200,13 +200,13 @@
     <value>Regex &amp;Assistant</value>
   </data>
   <data name="ToolsMenu" xml:space="preserve">
-    <value>T&amp;ools</value>
+    <value>Pro&amp;ject</value>
   </data>
   <data name="ToolsMenu_ExportProject" xml:space="preserve">
     <value>Export Active Project...</value>
   </data>
   <data name="RubberduckMenu_Refresh" xml:space="preserve">
-    <value>Refresh</value>
+    <value>All Open Projects</value>
   </data>
   <data name="RubberduckMenu_CancelParsing" xml:space="preserve">
     <value>Cancel Parsing</value>
@@ -327,10 +327,10 @@
     <value>&amp;Windows</value>
   </data>
   <data name="RubberduckMenu_ParseCurrentModule" xml:space="preserve">
-    <value>Parse Current Module</value>
+    <value>Current Module</value>
   </data>
   <data name="RubberduckMenu_ParseActiveProject" xml:space="preserve">
-    <value>Parse Active Project</value>
+    <value>Active Project</value>
   </data>
   <data name="EditingToolbar_Back" xml:space="preserve">
     <value>Back</value>
@@ -341,8 +341,20 @@
   <data name="EditingToolbar_SearchSymbols" xml:space="preserve">
     <value>Search symbols</value>
   </data>
-  <data name="RubberduckMenu_CodeTools" xml:space="preserve">
-    <value>Code Tools</value>
+  <data name="RubberduckMenu_Parse" xml:space="preserve">
+    <value>&amp;Parse</value>
+  </data>
+  <data name="RubberduckMenu_Code" xml:space="preserve">
+    <value>&amp;Code</value>
+  </data>
+  <data name="RubberduckMenu_Quality" xml:space="preserve">
+    <value>&amp;Quality</value>
+  </data>
+  <data name="RubberduckMenu_Access" xml:space="preserve">
+    <value>Acce&amp;ss and Data</value>
+  </data>
+  <data name="RubberduckMenu_Ai" xml:space="preserve">
+    <value>A&amp;I</value>
   </data>
   <data name="UnitTestingMenu_AddTestDatabaseModule" xml:space="preserve">
     <value>Add Test Database Module</value>

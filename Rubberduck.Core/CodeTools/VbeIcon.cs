@@ -295,7 +295,7 @@ namespace Rubberduck.CodeTools
         public static bool Ask(VbeIconSettings current, out VbeIconSettings settings)
         {
             settings = null;
-            using (var form = new Form { Text = "Rubberduck - VBE Icon", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(12) })
+            using (var form = new ToolForm { Text = "Rubberduck - VBE Icon", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(12) })
             {
                 var office = new RadioButton { Text = "Office icon (unchanged)", AutoSize = true, Checked = current.Kind == VbeIconKind.Office };
                 var duck = new RadioButton { Text = "Rubberduck icon", AutoSize = true, Checked = current.Kind == VbeIconKind.Rubberduck };
@@ -318,7 +318,7 @@ namespace Rubberduck.CodeTools
                 var taskbar = new CheckBox { Text = "Own taskbar button (not grouped with Access)", AutoSize = true, Checked = current.OwnTaskbarButton };
                 var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
                 var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-                var buttons = new FlowLayoutPanel { AutoSize = true };
+                var buttons = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0) };
                 buttons.Controls.AddRange(new Control[] { ok, cancel });
                 var layout = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill };
                 layout.Controls.AddRange(new Control[] { office, duck, own, file, taskbar, buttons });

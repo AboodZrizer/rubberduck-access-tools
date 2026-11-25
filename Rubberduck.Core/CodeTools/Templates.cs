@@ -110,7 +110,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>Edits a template; the words it can contain are listed with their meaning, and the result is shown while typing.</summary>
-    internal sealed class TemplateForm : Form
+    internal sealed class TemplateForm : ToolForm
     {
         private readonly TextBox _text = new TextBox { Multiline = true, AcceptsReturn = true, AcceptsTab = true, WordWrap = false, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), HideSelection = false, AccessibleName = "Template" };
         private readonly TextBox _preview = new TextBox { Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), AccessibleName = "Preview" };

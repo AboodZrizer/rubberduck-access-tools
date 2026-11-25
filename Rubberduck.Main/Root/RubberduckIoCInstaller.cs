@@ -529,17 +529,15 @@ namespace Rubberduck.Root
         {
             return new[]
             {
-                typeof(RefreshCommandMenuItem),
-                typeof(CancelParsingCommandMenuItem),
-                typeof(ParseCurrentModuleCommandMenuItem),
-                typeof(ParseActiveProjectCommandMenuItem),
-                typeof(CodeToolsParentMenu),
+                typeof(ParseParentMenu),
+                typeof(CodeParentMenu),
+                typeof(QualityParentMenu),
+                typeof(AccessParentMenu),
+                typeof(AiParentMenu),
                 typeof(AboutCommandMenuItem),
                 typeof(ExportDiagnosticReportCommandMenuItem),
                 typeof(SettingsCommandMenuItem),
-                typeof(InspectionResultsCommandMenuItem),
                 typeof(UnitTestingParentMenu),
-                typeof(SmartIndenterParentMenu),
                 typeof(ToolsParentMenu),
                 typeof(WindowParentMenu),
                 typeof(RefactoringsParentMenu),
@@ -787,7 +785,11 @@ namespace Rubberduck.Root
             RegisterParentMenu<NavigateParentMenu>(container, NavigateMenuItems());
             RegisterParentMenu<SmartIndenterParentMenu>(container, SmartIndenterMenuItems());
             RegisterParentMenu<AnnotateParentMenu>(container, AnnotateMenuItems());
-            container.Register(Component.For<IMenuItem, CodeToolsParentMenu>().ImplementedBy<CodeToolsParentMenu>().LifestyleTransient());
+            RegisterParentMenu<ParseParentMenu>(container, new[] { typeof(RefreshCommandMenuItem), typeof(ParseActiveProjectCommandMenuItem), typeof(ParseCurrentModuleCommandMenuItem), typeof(CancelParsingCommandMenuItem) });
+            RegisterParentMenu<CodeParentMenu>(container, new[] { typeof(SmartIndenterParentMenu) });
+            RegisterParentMenu<QualityParentMenu>(container, new[] { typeof(InspectionResultsCommandMenuItem), typeof(ToDoExplorerCommandMenuItem), typeof(CodeMetricsCommandMenuItem) });
+            RegisterParentMenu<AccessParentMenu>(container, new Type[0]);
+            RegisterParentMenu<AiParentMenu>(container, new Type[0]);
             RegisterParentMenu<ToolsParentMenu>(container, ToolsMenuItems());
             RegisterParentMenu<WindowParentMenu>(container, WindowMenuItems());
         }
@@ -842,6 +844,7 @@ namespace Rubberduck.Root
             {
                 typeof(CodeExplorerCommandMenuItem),
                 typeof(RegexSearchReplaceCommandMenuItem),               
+                typeof(RegexAssistantCommandMenuItem),
                 //typeof(PeekDefinitionCommandMenuItem),
                 typeof(FindSymbolCommandMenuItem),
                 typeof(FindAllReferencesCommandMenuItem),
@@ -874,9 +877,6 @@ namespace Rubberduck.Root
         {
             var items = new List<Type>
             {
-                typeof(RegexAssistantCommandMenuItem),
-                typeof(ToDoExplorerCommandMenuItem),
-                typeof(CodeMetricsCommandMenuItem),
                 typeof(ExportAllCommandMenuItem),
                 typeof(ToolMenuAddRemoveReferencesCommandMenuItem)
             };
@@ -889,10 +889,6 @@ namespace Rubberduck.Root
         {
             var items = new List<Type>
             {
-                typeof(TestExplorerCommandMenuItem),
-                typeof(CodeExplorerCommandMenuItem),
-                typeof(CodeMetricsCommandMenuItem),
-                typeof(ToDoExplorerCommandMenuItem),
                 typeof(Rubberduck.UI.DockPanels.ModuleTabsPanelCommandMenuItem),
                 typeof(Rubberduck.UI.DockPanels.NavigatorPanelCommandMenuItem),
                 typeof(Rubberduck.UI.DockPanels.OpenModulesPanelCommandMenuItem),

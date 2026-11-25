@@ -259,7 +259,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>Questions and answers. The requests run in the worker process; only what the user chose is sent, and only by Send.</summary>
-    internal sealed class AiForm : Form
+    internal sealed class AiForm : ToolForm
     {
         private readonly AiToolSet _tools;
         private readonly ComboBox _task = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150, AccessibleName = "Task" };
@@ -283,7 +283,6 @@ namespace Rubberduck.CodeTools
             Text = "Rubberduck - AI Assistant";
             Size = new Size(820, 620);
             StartPosition = FormStartPosition.CenterScreen;
-            TopMost = true;
             Font = SystemFonts.MessageBoxFont;
             _task.Items.AddRange(AiPrompts.Tasks.Select(task => (object)task.Title).ToArray());
             _scope.Items.AddRange(new object[] { "Selection", "Procedure", "Module", "No code" });
@@ -296,6 +295,7 @@ namespace Rubberduck.CodeTools
             bottom.Controls.AddRange(new Control[] { _copy, _insert, _replace });
             Controls.Add(_answer);
             Controls.Add(_instruction);
+            ActiveControl = _instruction;
             Controls.Add(new Label { Text = "Instruction or follow-up question (Ctrl+Enter sends)", Dock = DockStyle.Top, Height = 20 });
             Controls.Add(top);
             Controls.Add(bottom);
@@ -462,7 +462,7 @@ namespace Rubberduck.CodeTools
     {
         public static bool Ask(AiSettings settings)
         {
-            using (var form = new Form { Text = "Rubberduck - AI Settings", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, TopMost = true, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
+            using (var form = new ToolForm { Text = "Rubberduck - AI Settings", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterScreen, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Font = SystemFonts.MessageBoxFont, Padding = new Padding(10) })
             {
                 var enabled = new CheckBox { Text = "Use the AI assistant (code is sent only when you press Send)", AutoSize = true, Checked = settings.Enabled };
                 var service = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 380 };
@@ -478,7 +478,7 @@ namespace Rubberduck.CodeTools
                     model.Text = AiSettings.Services[service.Text].Model;
                     clear.Checked = clear.Enabled; // a key never goes to another service
                 };
-                var table = new TableLayoutPanel { AutoSize = true, ColumnCount = 2 };
+                var table = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 2 };
                 void Row(string label, Control control)
                 {
                     table.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, table.RowCount);
@@ -493,7 +493,7 @@ namespace Rubberduck.CodeTools
                 Row("", clear);
                 var ok = new Button { Text = "OK", DialogResult = DialogResult.OK };
                 var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
-                var buttons = new FlowLayoutPanel { AutoSize = true };
+                var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Right, Margin = new Padding(0, 10, 0, 0) };
                 buttons.Controls.AddRange(new Control[] { ok, cancel });
                 Row("", buttons);
                 form.Controls.Add(table);

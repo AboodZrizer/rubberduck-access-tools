@@ -459,7 +459,7 @@ namespace Rubberduck.CodeTools
             Line("- `tables/*.table.txt` and `data/*.data.tsv` are for reading only: changing them does not change the database.");
             Line("- Keep the lines before the code (`Version =`, `Attribute`, GUIDs) and the order of the blocks as they are. Files are UTF-8; `%XX` in a file name stands for a character.");
             Line("- Connection strings are in `.env`, which must not be committed. Never write passwords into files.");
-            Line("- To load changes: *Rubberduck > Code Tools > Access > Compare and Merge with Git Folder* (object by object) or *Import Application from Git Folder* (all changed objects). Both make a backup first.");
+            Line("- To load changes: *Rubberduck > Access and Data > Git > Compare and Merge with Git Folder* (object by object) or *Import Application from Git Folder* (all changed objects). Both make a backup first.");
             Line("- After loading: compile the project (Debug > Compile) and run the Rubberduck tests. To update the files: *Export Application for Git*.");
             Line();
             Line("## Code rules");
