@@ -48,6 +48,19 @@ public static class UiNative {
 '@ -ReferencedAssemblies System.Drawing
 
 . (Join-Path $PSScriptRoot 'UiInput.ps1')
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class UiIcon {
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, IntPtr l);
+  public static long Get(IntPtr h) { return SendMessage(h, 0x7F, new IntPtr(1), IntPtr.Zero).ToInt64(); }
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static IntPtr Find(string title) { var f = IntPtr.Zero; EnumWindows((h, l) => { var t = new StringBuilder(128); GetWindowText(h, t, 128); if (t.ToString() == title && IsWindowVisible(h)) f = h; return true; }, IntPtr.Zero); return f; }
+}
+'@
 $results = New-Object System.Collections.ArrayList
 function Check([string]$name, [bool]$ok, [string]$detail = '') {
     [void]$results.Add([pscustomobject]@{ Check = $name; Passed = $ok; Detail = $detail })
@@ -327,7 +340,7 @@ try {
     }
     $app.CurrentDb().Execute('CREATE TABLE Customers (ID COUNTER PRIMARY KEY, Title TEXT(50))'); $app.CurrentDb().Execute('CREATE TABLE Orders (ID COUNTER PRIMARY KEY)')
     $toolsBar = (Bars $vbe 'Rubberduck Code Tools')[0]
-    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and $toolsBar.Controls.Count -eq 8)
+    Check 'Code Tools toolbar present once with its drop-downs' ((BarCount $vbe 'Rubberduck Code Tools') -eq 1 -and $toolsBar.Visible -and $toolsBar.Controls.Count -eq 10)
     [void][UiNative]::SetForegroundWindow([IntPtr]$hwnd)
     Click-Control (Find-Popup $toolsBar.Controls 'SQL'); Start-Sleep -Milliseconds 600
     ScreenShot $hwnd '21-code-tools-toolbar'
@@ -347,7 +360,7 @@ try {
     $unit = Find-Popup $vbe.CommandBars.Item('Menu Bar').Controls 'Unit Tests'
     Check 'Test reports are in the Unit Tests menu' ([bool](Find-Control $unit.Controls 'Save Report of Last Run (JUnit)...') -and [bool](Find-Control $unit.Controls 'Show Execution Log'))
     $groups = @(foreach ($c in $codeTools.Controls) { $c })
-    Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq 8 -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
+    Check 'Rubberduck > Code Tools has nested submenus with their tools' ($groups.Count -eq 10 -and @($groups | Where-Object { $_.Type -ne 10 -or $_.Controls.Count -eq 0 }).Count -eq 0) (($groups | ForEach-Object { "$($_.Caption):$($_.Controls.Count)" }) -join ', ')
     $lines = $vbe.ActiveCodePane.CodeModule.CountOfLines
     $tool = Find-Control (Find-Popup $codeTools.Controls 'Line Numbers').Controls 'Add to Procedure'
     $before = $vbe.ActiveCodePane.CodeModule.Lines(1, $lines)
@@ -519,9 +532,27 @@ try {
     $stateBar = (Bars $vbe 'Rubberduck')[0]
     $stateBefore = "$($stateBar.Position)/$($stateBar.Top)/$($stateBar.Left)"
 
+
+    # --- VBE icon and AI window
+    $iconFile = Join-Path $env:APPDATA 'Rubberduck\CodeTools\VbeIcon.txt'
+    $branded = -not (Test-Path $iconFile) -or -not (Select-String -Path $iconFile -Pattern 'Kind=Office' -Quiet)
+    if ($branded) {
+        Start-Sleep 3; $ourIcon = [UiIcon]::Get($hwnd)
+        Check 'VBE window has its own icon' ($ourIcon -ne 0) $ourIcon
+    }
+    $aiMenu = $null; foreach ($c in (Bars $vbe 'Rubberduck Code Tools')[0].Controls) { if ($c.Caption -eq 'AI') { $aiMenu = $c } }
+    Check 'AI menu on the Code Tools toolbar' ($null -ne $aiMenu)
+    if ($aiMenu) {
+        $aiMenu.Controls.Item(1).Execute()
+        Check 'AI window opens from the menu' (Wait-Until { [UiIcon]::Find('Rubberduck - AI Assistant') -ne [IntPtr]::Zero } 10)
+        Start-Sleep 1; $ai = [UiIcon]::Find('Rubberduck - AI Assistant')
+        if ($ai -ne [IntPtr]::Zero) { [UiNative]::Capture($ai, (Join-Path $OutDir '27-ai-assistant.png')); [void][UiIcon]::PostMessage($ai, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }
+    }
+
     # --- reload: disconnect and reconnect Rubberduck
     $rd.Connect = $false
     Check 'Toolbars removed on disconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 0 -and -not (TabWindowVisible $vbe) } 15)
+    if ($branded) { Check 'Original VBE icon is back after disconnect' ([UiIcon]::Get($hwnd) -ne $ourIcon) }
     Check 'Edge bars removed and code area restored on disconnect' ((EdgeTabs $vbe).Count -eq 0) ("edge tabs left: " + (EdgeTabs $vbe).Count)
     $rd.Connect = $true
     Check 'Exactly one toolbar and one tab window after reconnect' (Wait-Until { (BarCount $vbe 'Rubberduck Editing') -eq 1 -and (TabWindowVisible $vbe) } 60) ("editing=" + (BarCount $vbe 'Rubberduck Editing'))

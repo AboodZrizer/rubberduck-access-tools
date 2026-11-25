@@ -66,6 +66,7 @@ namespace Rubberduck.Worker
             switch (operation)
             {
                 case "ping": return "pong";
+                case "ai": return Ai.Ask(a);
                 case "schema": return Schema(a[0]);
                 case "query": return Query(a[0], a[1], int.Parse(a[2]));
                 case "duplicates": return DuplicateCode.Find(a);

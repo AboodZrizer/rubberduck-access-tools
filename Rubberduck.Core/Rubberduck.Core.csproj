@@ -36,6 +36,7 @@
     <Reference Include="PresentationFramework.Aero" />
     <Reference Include="System.Management" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.Security" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xaml" />
     <Reference Include="WindowsBase" />
@@ -63,6 +64,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Ducky.ico" />
+    <EmbeddedResource Include="Ducky.ico" LogicalName="Rubberduck.Ducky.ico" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Antlr4.Runtime">
