@@ -35,6 +35,24 @@ public static class RdSearch {
       foreach (var f in fields) if ((string)f.GetType().GetProperty("Name").GetValue(f, null) == n[0])
         list.Add(System.Activator.CreateInstance(pair, f, System.Enum.Parse(pair.GetGenericArguments()[1], n[1]))); }
     return (string)search.Invoke(null, new object[] { table, list }); } }
+public static class RdRename {
+  static object I(object o, string m, params object[] a) { try { return o.GetType().GetMethod(m).Invoke(o, a); } catch (System.Reflection.TargetInvocationException e) { throw new System.Exception(e.InnerException.ToString()); } }
+  static void P(object o, string p, object v) { o.GetType().GetProperty(p).SetValue(o, v, null); }
+  // "" when done, otherwise the problem
+  public static string Run(System.Type accessType, object access, object files, string kind, string owner, string name, string newName, bool breakIt) {
+    var asm = accessType.Assembly; var renamer = System.Activator.CreateInstance(asm.GetType("Rubberduck.CodeTools.AppRenamer"), new[] { access, files });
+    var target = System.Activator.CreateInstance(asm.GetType("Rubberduck.CodeTools.AppTarget"));
+    P(target, "Kind", System.Enum.Parse(asm.GetType("Rubberduck.CodeTools.AppKind"), kind)); P(target, "Owner", owner); P(target, "Name", name);
+    var schema = I(access, "Schema");
+    var texts = I(renamer, "Texts", schema, null, new System.Collections.Generic.List<string>());
+    var hits = (System.Collections.IEnumerable)asm.GetType("Rubberduck.CodeTools.AppReferences").GetMethod("Find").Invoke(null, new[] { target, schema, texts });
+    var hitType = asm.GetType("Rubberduck.CodeTools.AppHit");
+    var list = (System.Collections.IList)System.Activator.CreateInstance(typeof(System.Collections.Generic.List<>).MakeGenericType(hitType));
+    foreach (var h in hits) if ((bool)hitType.GetProperty("Certain").GetValue(h, null)) list.Add(h);
+    var problem = (string)I(renamer, "Problem", target, newName, schema, list);
+    if (problem != null) return problem;
+    if (breakIt) { foreach (var h in list) { var part = hitType.GetProperty("Part").GetValue(h, null); var text = part.GetType().GetProperty("Owner").GetValue(part, null); if (text.GetType().GetProperty("Kind").GetValue(text, null).ToString() == "Form") { P(text, "Name", "NoSuchForm"); ((string[])text.GetType().GetProperty("Lines").GetValue(text, null))[0] = "garbage"; } } }
+    I(renamer, "Rename", target, newName, list); return ""; } }
 public static class RdApp {
   public static object Call(object target, string name, object[] a) {
     var m = target.GetType().GetMethod(name); var p = m.GetParameters(); var b = new object[p.Length];
@@ -86,9 +104,10 @@ try {
     $rows = Call 'LookupRows' @($table)
     Check 'Lookup rows' ($rows.Count -eq 1 -and $rows[0].Item2 -eq 'In progress')
 
-    $changed = Call 'RenameControl' @(2, $formName, 'txtOld', 'txtNew')
+    function Rename($kind, $owner, $name, $new, $break = $false) { [RdRename]::Run($type, $access, $files.PSObject.BaseObject, $kind, $owner, $name, $new, $break) }
+    $why = Rename 'Control' $formName 'txtOld' 'txtNew'
     $text = Call 'ObjectText' @(2, $formName)
-    Check 'Control and its expressions renamed' ($changed -eq 1 -and $text -match 'Name ="txtNew"' -and $text -match '=\[txtNew\]' -and $text -notmatch 'Name ="txtOld"')
+    Check 'Control and its expressions renamed' ($why -eq '' -and $text -match 'Name ="txtNew"' -and $text -match '=\[txtNew\]' -and $text -notmatch 'Name ="txtOld"' -and $text -match 'txtNew_AfterUpdate') $why
 
     $app.DoCmd.DeleteObject(2, $formName); $app.DoCmd.DeleteObject(5, 'clsArabic'); $app.DoCmd.DeleteObject(1, 'qryStatus')
     foreach ($f in (Call 'ImportFiles' @($out))) { Call 'Import' @($f.Item1, $f.Item2, $f.Item3) }
@@ -186,6 +205,35 @@ End Function
     Check 'Generated code compiles' $app.IsCompiled
     $run = $app.Run('RunCrud')
     Check 'Generated CRUD and search work' ($run -eq 'done:') $run
+
+    # Rename in the whole application
+    $db.Execute('CREATE TABLE Cities (ID COUNTER PRIMARY KEY, Title TEXT(50))', 128); $db.Execute("INSERT INTO Cities (Title) VALUES ('Amman')", 128)
+    $db.Execute('CREATE TABLE People (ID COUNTER PRIMARY KEY, CityID LONG CONSTRAINT fkCity REFERENCES Cities (ID))', 128)
+    [void]$db.CreateQueryDef('qCities', 'SELECT c.ID, c.Title FROM Cities AS c;'); [void]$db.CreateQueryDef('qNames', 'SELECT Title FROM qCities ORDER BY Title;')
+    $form = $app.CreateForm(); $n = $form.Name; $form.RecordSource = 'qCities'
+    $b = $app.CreateControl($n, 109, 0); $b.Name = 'txtTitle'; $b.ControlSource = 'Title'
+    $b = $app.CreateControl($n, 109, 0); $b.Name = 'calc'; $b.ControlSource = '=[Title] & DLookUp("Title","Cities","ID=1")'
+    $b = $app.CreateControl($n, 111, 0); $b.Name = 'cbo'; $b.RowSource = 'SELECT Cities.ID, Cities.Title FROM Cities WHERE Title<>"x\y"'
+    $form.HasModule = $true
+    $form.Module.InsertLines($form.Module.CountOfLines + 1, "Public Function Shown() As String`r`n    Shown = Me!Title & `"|`" & Me.txtTitle & `"|`" & Me!calc`r`nEnd Function")
+    $app.DoCmd.Close(2, $n, 1); $app.DoCmd.Rename('frmCity', 2, $n)
+    AddCode 'modCity' 1 "Option Compare Database`r`nPublic Function CityText() As String`r`n    Dim rs As DAO.Recordset`r`n    Set rs = CurrentDb.OpenRecordset(`"SELECT Title FROM `" & _`r`n        `"Cities`")`r`n    DoCmd.OpenForm `"frmCity`", , , , , acHidden`r`n    CityText = rs!Title & `"|`" & DLookup(`"Title`", `"qNames`") & `"|`" & Form_frmCity.Shown()`r`n    DoCmd.Close acForm, `"frmCity`"`r`nEnd Function"
+    $app.RunCommand(126)
+    Check 'City code works' ($app.Run('CityText') -eq 'Amman|Amman|Amman|Amman|AmmanAmman') $app.Run('CityText')
+    $before = (Call 'ObjectText' @(2, 'frmCity')); $threw = ''
+    try { [void](Rename 'Field' 'Cities' 'Title' 'Broken' $true) } catch { $threw = $_.ToString() }
+    $db = $app.CurrentDb(); $db.TableDefs.Refresh()
+    Check 'A failed rename is undone' ($threw -match 'Nothing was renamed' -and $db.TableDefs.Item('Cities').Fields.Item(1).Name -eq 'Title' -and $db.QueryDefs.Item('qCities').SQL -match 'c\.Title' -and $app.Run('CityText') -match '^Amman') $threw
+    try { $app.DoCmd.DeleteObject(2, 'NoSuchForm') } catch {}
+    $why = @((Rename 'Field' 'Cities' 'Title' 'City Name'), (Rename 'Table' '' 'Cities' 'tblTown'), (Rename 'Query' '' 'qCities' 'qTowns'), (Rename 'Form' '' 'frmCity' 'frmTown'), (Rename 'Control' 'frmTown' 'txtTitle' 'txtTown')) -join '/'
+    Check 'Renames are done' ($why -eq '////') $why
+    $got = $app.Run('CityText')
+    Check 'Everything still works after renaming field, table, query, form and control' ($got -eq 'Amman|Amman|Amman|Amman|AmmanAmman') $got
+    $app.DoCmd.OpenForm('frmTown', 0, [Type]::Missing, [Type]::Missing, [Type]::Missing, 1)
+    Check 'Combo box has its rows' ($app.Eval("Forms!frmTown!cbo.ListCount") -eq 1)
+    Check 'An open form stops a rename' ((Rename 'Table' '' 'tblTown' 'x') -match 'Close these forms')
+    $app.DoCmd.Close(2, 'frmTown', 2)
+
     $done = $true
 }
 finally {

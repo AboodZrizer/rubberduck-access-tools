@@ -130,7 +130,7 @@ namespace RubberduckTests.CodeTools
         [Test]
         public void RecordSourceOverSeveralLines()
         {
-            Assert.AreEqual("SELECT \"a\" FROM T", AccessObjectText.RecordSource("Begin Form\r\n    RecordSource =\"SELECT \"\"a\"\" \"\r\n        \"FROM T\"\r\n    Caption =\"x\"\r\n"));
+            Assert.AreEqual("SELECT \"a\" FROM T", AccessObjectText.RecordSource("Begin Form\r\n    RecordSource =\"SELECT \\\"a\\\" \"\r\n        \"FROM T\"\r\n    Caption =\"x\"\r\n"));
             Assert.AreEqual("", AccessObjectText.RecordSource("Begin Form\r\n    Caption =\"x\"\r\n"));
         }
     }

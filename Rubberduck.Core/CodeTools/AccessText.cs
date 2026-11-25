@@ -140,12 +140,8 @@ namespace Rubberduck.CodeTools
         }
 
         /// <summary>The record source of a form or report; its text may be split over several lines.</summary>
-        public static string RecordSource(string text)
-        {
-            var match = Regex.Match(text, "^    RecordSource =(\"(?:[^\"\r\n]|\"\")*\"(?:\\s*\r?\n\\s*\"(?:[^\"\r\n]|\"\")*\")*)", RegexOptions.Multiline);
-            var value = string.Concat(Regex.Matches(match.Groups[1].Value, "\"((?:[^\"\r\n]|\"\")*)\"").Cast<Match>().Select(part => part.Groups[1].Value.Replace("\"\"", "\"")));
-            return value.Replace("\\015\\012", "\r\n").Replace("\\011", "\t");
-        }
+        public static string RecordSource(string text) =>
+            AppText.Design(AppTextKind.Form, string.Empty, text).Parts.FirstOrDefault(part => part.Property == "RecordSource")?.Text ?? string.Empty;
 
         /// <summary>Names of the controls in the text of a form or report (without its sections).</summary>
         public static IReadOnlyList<string> ControlNames(string text)
