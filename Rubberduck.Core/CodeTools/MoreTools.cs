@@ -669,15 +669,15 @@ namespace Rubberduck.CodeTools
             {
                 return;
             }
-            var here = _access.ImportFiles(mine).ToDictionary(file => (file.Type, file.Name.ToUpperInvariant()));
+            var options = _access.Options(folder);
+            var here = _access.ImportFiles(mine).Where(file => !options.Skips(file.Type == 1 ? "queries" : file.Type == 2 ? "forms" : file.Type == 3 ? "reports" : file.Type == 4 ? "macros" : "modules", file.Name)).ToDictionary(file => (file.Type, file.Name.ToUpperInvariant()));
             var there = _access.ImportFiles(folder).ToDictionary(file => (file.Type, file.Name.ToUpperInvariant()));
-            string[] Read(string path) => path == null ? new string[0] : VbaCode.Split(AccessObjectText.Normalize(_files.File.ReadAllText(path)).TrimEnd());
             var items = new List<CompareForm.Item>();
             foreach (var key in here.Keys.Union(there.Keys).OrderBy(key => key))
             {
                 var a = here.TryGetValue(key, out var h) ? h.Path : null;
                 var b = there.TryGetValue(key, out var t) ? t.Path : null;
-                string[] before = Read(a), after = Read(b);
+                string[] before = _access.ComparableText(a, b), after = _access.ComparableText(b, a);
                 if (a == null || b == null || !before.SequenceEqual(after))
                 {
                     items.Add(new CompareForm.Item { Type = key.Type, Name = a == null ? t.Name : h.Name, Path = b, Here = before, There = after, State = a == null ? "Only in folder" : b == null ? "Only here" : "Different" });
@@ -706,7 +706,7 @@ namespace Rubberduck.CodeTools
             foreach (var item in chosen)
             {
                 try { _access.Import(item.Type, item.Name, item.Path); }
-                catch (COMException exception) { errors.Add($"{item.Name}: {exception.Message}"); }
+                catch (Exception exception) when (exception is COMException || exception is InvalidOperationException) { errors.Add($"{item.Name}: {exception.Message}"); }
             }
             _state.OnParseRequested(this);
             MessageBox.Show($"{chosen.Count - errors.Count} objects were imported. Backup: {mine}" + (errors.Count > 0 ? "\r\n\r\nFailed:\r\n" + string.Join("\r\n", errors) : ""), "Rubberduck - Compare");

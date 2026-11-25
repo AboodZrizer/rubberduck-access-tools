@@ -57,6 +57,9 @@ namespace Rubberduck.CodeTools
         public List<DbTable> Tables { get; set; } = new List<DbTable>();
         public Dictionary<string, string> Queries { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Queries with a connection of their own; the passwords are left out.</summary>
+        public Dictionary<string, (string Connect, bool ReturnsRecords, int Timeout)> PassThrough { get; } = new Dictionary<string, (string, bool, int)>(StringComparer.OrdinalIgnoreCase);
+
         public DbTable Table(string name) => Tables.FirstOrDefault(table => string.Equals(table.Name, name, StringComparison.OrdinalIgnoreCase));
         public bool Knows(string name) => Table(name) != null || Queries.ContainsKey(name);
     }

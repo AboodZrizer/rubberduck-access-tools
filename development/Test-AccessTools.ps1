@@ -70,7 +70,7 @@ public static class RdApp {
   public static object Call(object target, string name, object[] a) {
     var m = target.GetType().GetMethod(name); var p = m.GetParameters(); var b = new object[p.Length];
     for (int i = 0; i < p.Length; i++) { var t = p[i].ParameterType; var o = i < a.Length ? a[i] : null; var ps = o as System.Management.Automation.PSObject; if (ps != null) o = ps.BaseObject;
-      b[i] = t.IsInterface ? RdProgress.Create(t) : t == typeof(int) ? System.Convert.ToInt32(o) : t == typeof(string) ? System.Convert.ToString(o) : o; }
+      b[i] = t.IsInterface && t.Name == "IProgressReporter" ? RdProgress.Create(t) : t == typeof(int) ? System.Convert.ToInt32(o) : t == typeof(string) ? System.Convert.ToString(o) : o; }
     try { return m.Invoke(target, b); } catch (System.Reflection.TargetInvocationException e) { throw new System.Exception(e.InnerException.ToString()); } }
   public static System.Func<object> Get(object app) { return () => app; } }
 '@
@@ -131,6 +131,47 @@ try {
         Check "Round trip $($f.Name)" ((Test-Path $other) -and (Get-FileHash $f.FullName).Hash -eq (Get-FileHash $other).Hash)
     }
     Check 'Imported class module is a class' ($app.VBE.ActiveVBProject.VBComponents.Item('clsArabic').Type -eq 2)
+
+    # Incremental export, options, data and pass-through queries
+    $git = Join-Path $work 'git'; New-Item -ItemType Directory $git | Out-Null
+    $indexOf = $type.GetMethods([Reflection.BindingFlags]'Instance,NonPublic') | Where-Object { $_.Name -eq 'Index' -and $_.GetParameters().Count -eq 2 }
+    function GitExport { $ix = $indexOf.Invoke($access, @([string]$git, [string](Join-Path $work 'index'))); Call "ExportChanged" @($git, $progress, $ix) }
+    function Unchanged { $type.GetProperty('Unchanged').GetValue($access, $null) }
+    [IO.File]::WriteAllText((Join-Path $git 'rubberduck-export.txt'), "skip = clsArab*`r`ndata = Status`r`n")
+    $db = $app.CurrentDb(); $q = $db.CreateQueryDef('qPass'); $q.Connect = 'ODBC;DSN=Shop;UID=u;PWD=secret1'; $q.SQL = 'SELECT GETDATE() AS d'; $q.ReturnsRecords = $true; $q.ODBCTimeout = 33; $q = $null
+    $r = GitExport; $first = Unchanged
+    $forms = @(Get-ChildItem (Join-Path $git 'forms')).Count
+    Check 'Git export without failures' ($r.Item2.Count -eq 0 -and $first -eq 0) ($r.Item2 -join '; ')
+    Check 'Skipped object, data and connection variables' (-not (Test-Path "$git\modules\clsArabic.bas.txt") -and [IO.File]::ReadAllText("$git\data\Status.data.tsv") -eq "ID`tTitle`r`n1`tIn progress`r`n" -and
+        [IO.File]::ReadAllText("$git\queries\qPass.query.txt") -match 'Connect=\$\{CONNECT_SHOP\}\r\nReturnsRecords=True\r\nODBCTimeout=33' -and [IO.File]::ReadAllText("$git\.gitignore") -eq ".env`r`n")
+    Check 'No password in the folder' (-not (Get-ChildItem $git -Recurse -File -Force | Select-String -SimpleMatch 'secret1') -and [IO.File]::ReadAllText("$git\.env") -match 'CONNECT_SHOP=ODBC;DSN=Shop;UID=u;PWD=\*\*\*')
+    [void](GitExport); Check 'Unchanged forms are not exported again' ((Unchanged) -eq $forms -and $forms -gt 0) "$(Unchanged) of $forms"
+    $formFile = "$git\forms\$formName.form.txt"; [IO.File]::AppendAllText($formFile, "' edited`r`n"); [void](GitExport)
+    Check 'An edited file is written again' ((Unchanged) -eq $forms - 1 -and [IO.File]::ReadAllText($formFile) -notmatch "' edited")
+    Start-Sleep -Milliseconds 1100
+    $app.DoCmd.OpenForm($formName, 1); $app.Forms.Item($formName).Caption = 'Changed caption'; $app.DoCmd.Close(2, $formName, 1); [void](GitExport)
+    Check 'A changed design is exported' ((Unchanged) -eq $forms - 1 -and [IO.File]::ReadAllText($formFile) -match 'Changed caption')
+    Start-Sleep -Milliseconds 1100
+    $app.DoCmd.OpenForm($formName, 1); $m = $app.Forms.Item($formName).Module; $m.InsertLines($m.CountOfLines + 1, "' new code line"); $m = $null; $app.DoCmd.Close(2, $formName, 1); [void](GitExport)
+    Check 'Changed code is exported' ((Unchanged) -eq $forms - 1 -and [IO.File]::ReadAllText($formFile) -match 'new code line')
+    $changed = { $list = $type.GetMethod('ImportFiles').Invoke($access, @([string]$git)); @($type.GetMethod('Changed').Invoke($access, [object[]]($list.PSObject.BaseObject, [string]$again))) }
+    [void](Call 'Export' @($again, $progress))
+    Check 'Nothing differs after the export' ((& $changed).Count -eq 0) ((& $changed | ForEach-Object Item2) -join ', ')
+    [IO.File]::WriteAllText("$git\queries\qryStatus.sql", "SELECT ID FROM Status;`r`n")
+    Check 'Only the changed object is imported' (((& $changed | ForEach-Object Item2) -join ',') -eq 'qryStatus')
+    $db.QueryDefs.Refresh(); Call 'Import' @(1, 'qPass', "$git\queries\qPass.sql")
+    Check 'Import keeps the password of a pass-through query' ($app.CurrentDb().QueryDefs.Item('qPass').Connect -eq 'ODBC;DSN=Shop;UID=u;PWD=secret1')
+    $app.DoCmd.DeleteObject(1, 'qPass'); Call 'Import' @(1, 'qPass', "$git\queries\qPass.sql")
+    $q = $app.CurrentDb().QueryDefs.Item('qPass')
+    Check 'A deleted pass-through query comes back' ($q.Connect -match 'DSN=Shop' -and $q.Connect -notmatch '\*' -and $q.ODBCTimeout -eq 33 -and $q.SQL -match 'GETDATE') $q.Connect
+    $q = $null; $app.DoCmd.DeleteObject(1, 'qPass')
+
+    # All messages of DAO
+    $errorCode = $core.GetType('Rubberduck.CodeTools.ErrorTextModule').GetField('Code').GetValue($null)
+    $c = $app.VBE.ActiveVBProject.VBComponents.Add(1); $c.Name = 'mod_ErrorText'; $m = $c.CodeModule; if ($m.CountOfLines) { $m.DeleteLines(1, $m.CountOfLines) }; $m.InsertLines(1, $errorCode)
+    $m.InsertLines($m.CountOfLines + 1, "Public Function TryErrorText() As String`r`n    On Error GoTo H`r`n    CurrentDb.Execute `"SELECT * FROM NoSuchTable`", 128`r`n    Exit Function`r`nH:`r`n    TryErrorText = Err.Number & `"|`" & ErrorText(Err.Number, Err.Description)`r`nEnd Function"); $app.DoCmd.Save(5, 'mod_ErrorText'); $m = $null; $c = $null
+    $told = $app.Run('TryErrorText'); Check 'ErrorText keeps the error' ($told -match '^\d+\|.*\w') $told
+    $app.DoCmd.DeleteObject(5, 'mod_ErrorText')
 
     # Generated class, CRUD and search
     $app.CurrentProject.Connection.Execute('CREATE TABLE Parent (PID INTEGER PRIMARY KEY)') | Out-Null

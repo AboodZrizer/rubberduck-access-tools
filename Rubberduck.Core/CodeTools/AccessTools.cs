@@ -69,7 +69,7 @@ namespace Rubberduck.CodeTools
     }
 
     /// <summary>The open Access application: object text, schema, export and import.</summary>
-    internal sealed class AccessApplication
+    internal sealed partial class AccessApplication
     {
         private readonly Func<object> _application;
         private readonly IFileSystem _files;
@@ -178,6 +178,11 @@ namespace Rubberduck.CodeTools
                     if (!name.StartsWith("~"))
                     {
                         schema.Queries[name] = com.Text(query, "SQL");
+                        var connect = com.Text(query, "Connect");
+                        if (connect.Length > 0)
+                        {
+                            schema.PassThrough[name] = (AccessObjectText.RedactConnect(connect), Convert.ToBoolean(com.Get(query, "ReturnsRecords")), Convert.ToInt32(com.Get(query, "ODBCTimeout")));
+                        }
                     }
                 }
             }
@@ -252,67 +257,6 @@ namespace Rubberduck.CodeTools
             return rows;
         }
 
-        private void Write(string folder, string subFolder, string file, string text)
-        {
-            var directory = _files.Path.Combine(folder, subFolder);
-            _files.Directory.CreateDirectory(directory);
-            _files.File.WriteAllText(_files.Path.Combine(directory, file), text, new UTF8Encoding(false));
-        }
-
-        /// <summary>Writes every object as UTF-8 text for Git. Returns the number of files and the names that failed.</summary>
-        public (int Count, List<string> Failed) Export(string folder, IProgressReporter progress)
-        {
-            var failed = new List<string>();
-            var objects = Objects();
-            var schema = Schema();
-            var expected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var done = 0;
-            foreach (var item in objects)
-            {
-                if (progress.CancellationRequested)
-                {
-                    return (done, failed);
-                }
-                progress.Report(done++, item.Name);
-                expected.Add(_files.Path.Combine(item.Folder, AccessObjectText.FileName(item.Name) + item.Extension));
-                try
-                {
-                    Write(folder, item.Folder, AccessObjectText.FileName(item.Name) + item.Extension, AccessObjectText.Normalize(ObjectText(item.Type, item.Name)));
-                }
-                catch (Exception exception) when (exception is COMException || exception is System.IO.IOException)
-                {
-                    failed.Add($"{item.Name}: {exception.Message}");
-                }
-            }
-            foreach (var query in schema.Queries)
-            {
-                expected.Add(_files.Path.Combine("queries", AccessObjectText.FileName(query.Key) + ".sql"));
-                Write(folder, "queries", AccessObjectText.FileName(query.Key) + ".sql", query.Value);
-                done++;
-            }
-            foreach (var table in schema.Tables)
-            {
-                var text = new StringBuilder(table.Linked ? "Connect: " + table.Connect + "\r\n" : string.Empty);
-                table.Fields.ForEach(f => text.Append($"{f.Name}\t{f.VbaType}({f.Type})\t{f.Size}\t{(f.PrimaryKey ? "PK " : "")}{(f.AutoNumber ? "Auto " : "")}{(f.Required ? "Required" : "")}".TrimEnd() + "\r\n"));
-                expected.Add(_files.Path.Combine("tables", AccessObjectText.FileName(table.Name) + ".table.txt"));
-                Write(folder, "tables", AccessObjectText.FileName(table.Name) + ".table.txt", text.ToString());
-                done++;
-            }
-            // Files of objects that no longer exist disappear, so that Git sees deletions.
-            foreach (var kind in Kinds.Select(k => (k.Folder, k.Extension)).Concat(new[] { (Folder: "queries", Extension: ".sql"), (Folder: "tables", Extension: ".table.txt") }))
-            {
-                var directory = _files.Path.Combine(folder, kind.Folder);
-                foreach (var file in _files.Directory.Exists(directory) ? _files.Directory.GetFiles(directory, "*" + kind.Extension) : new string[0])
-                {
-                    if (!expected.Contains(_files.Path.Combine(kind.Folder, _files.Path.GetFileName(file))))
-                    {
-                        _files.File.Delete(file);
-                    }
-                }
-            }
-            return (done, failed);
-        }
-
         public IReadOnlyList<(int Type, string Name, string Path)> ImportFiles(string folder)
         {
             var result = new List<(int, string, string)>();
@@ -336,16 +280,7 @@ namespace Rubberduck.CodeTools
             {
                 if (type == 1)
                 {
-                    var db = com.Call(Application, "CurrentDb");
-                    var existing = com.Items(com.Get(db, "QueryDefs")).FirstOrDefault(query => string.Equals(com.Text(query, "Name"), name, StringComparison.OrdinalIgnoreCase));
-                    if (existing != null)
-                    {
-                        if (com.Text(existing, "SQL") != text) com.Set(existing, "SQL", text);
-                    }
-                    else
-                    {
-                        com.Call(db, "CreateQueryDef", name, text);
-                    }
+                    ImportQuery(com, name, text, path);
                     return;
                 }
                 var temporary = _files.Path.GetTempFileName();
@@ -386,7 +321,11 @@ namespace Rubberduck.CodeTools
 
         public IEnumerable<CodeTool> Tools()
         {
-            yield return new CodeTool("Access", "Export Application for Git...", Export);
+            yield return new CodeTool("Access", "Export Application for Git...", () => Export(true));
+            yield return new CodeTool("Access", "Export Everything Again for Git...", () => Export(false));
+            yield return new CodeTool("Access", "Export Options of Git Folder...", EditOptions);
+            yield return new CodeTool("Access", "Project Guide for AI Tools (AGENTS.md)", ShowGuide);
+            yield return new CodeTool("Error Handler", "Add Module with All DAO and ODBC Messages", AddErrorText);
             yield return new CodeTool("Access", "Import Application from Git Folder...", Import);
             yield return new CodeTool("Access", "Scan Forms, Reports and Macros for Used Procedures", ScanUsages);
             yield return new CodeTool("Database", "Database Explorer", ShowExplorer);
@@ -410,7 +349,7 @@ namespace Rubberduck.CodeTools
 
         private static void Report(string title, string text) => MessageBox.Show(text, "Rubberduck - " + title);
 
-        private void Export()
+        private void Export(bool incremental)
         {
             var folder = AskFolder("Folder for the exported objects (e.g. a Git working copy). Exported files of earlier runs are replaced.");
             if (folder == null)
@@ -418,8 +357,30 @@ namespace Rubberduck.CodeTools
                 return;
             }
             (int Count, List<string> Failed) result = (0, new List<string>());
-            _progress.Run("Rubberduck - Export Application", _access.Objects().Count, progress => result = _access.Export(folder, progress));
-            Report("Export", $"{result.Count} objects exported to {folder}." + (result.Failed.Count == 0 ? string.Empty : "\r\n\r\nFailed:\r\n" + string.Join("\r\n", result.Failed)));
+            _progress.Run("Rubberduck - Export Application", _access.Objects().Count, progress => result = _access.ExportChanged(folder, progress, incremental ? _access.LastExport(folder) : null));
+            Report("Export", $"{result.Count} objects are in {folder}. {_access.Unchanged} forms and reports had not changed since the last export." + (result.Failed.Count == 0 ? string.Empty : "\r\n\r\nFailed:\r\n" + string.Join("\r\n", result.Failed)));
+        }
+
+        private void EditOptions()
+        {
+            var folder = AskFolder("Folder the application is exported to");
+            if (folder == null)
+            {
+                return;
+            }
+            var path = _files.Path.Combine(folder, ExportOptions.FileName);
+            if (!_files.File.Exists(path)) _files.File.WriteAllText(path, ExportOptions.Sample);
+            using (System.Diagnostics.Process.Start("notepad.exe", "\"" + path + "\"")) { }
+        }
+
+        private void ShowGuide() =>
+            new TextForm("AGENTS", ProjectGuide.Text(_files.Path.GetFileName(_access.DatabasePath), _access.Objects().Select(item => (item.Folder, item.Name)).ToList(), _access.Schema()), "md").Show();
+
+        private void AddErrorText()
+        {
+            if (string.IsNullOrEmpty(_access.DatabasePath)) return;
+            AddModule(ErrorTextModule.Name, ComponentType.StandardModule, ErrorTextModule.Code);
+            Report("Error Handler", "In your error handlers (and in Error Handler > Edit Template) use\r\n\r\nErrorText(Err.Number, Err.Description)\r\n\r\ninstead of Err.Description.");
         }
 
         private void Import()
@@ -430,11 +391,15 @@ namespace Rubberduck.CodeTools
                 return;
             }
             var files = _access.ImportFiles(folder);
-            if (files.Count == 0 || MessageBox.Show($"{files.Count} objects will be created or REPLACED in the open database. The current objects are exported to a backup folder first. Continue?",
-                    "Rubberduck - Import", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            if (files.Count == 0)
             {
                 return;
             }
+            var application = new AppRenamer(_access, _files);
+            var open = application.OpenObjects();
+            if (open.Count > 0) throw new InvalidOperationException("Close these forms and reports first: " + string.Join(", ", open));
+            var unsaved = application.UnsavedModules();
+            if (unsaved.Count > 0) throw new InvalidOperationException("Save your code first (Ctrl+S). Not saved: " + string.Join(", ", unsaved));
             var backup = _files.Path.Combine(_files.Path.GetTempPath(), "rubberduck-import-backup-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             var failed = new List<string>();
             var done = 0;
@@ -448,6 +413,18 @@ namespace Rubberduck.CodeTools
                 Report("Import", "Nothing was imported, because the backup failed:\r\n" + string.Join("\r\n", failed));
                 return;
             }
+            var total = files.Count;
+            files = _access.Changed(files, backup);
+            if (files.Count == 0)
+            {
+                Report("Import", $"All {total} objects are the same as in the folder. Nothing was imported.");
+                return;
+            }
+            if (MessageBox.Show($"{files.Count} of {total} objects differ. They will be created or REPLACED in the open database:\r\n\r\n{string.Join("\r\n", files.Take(20).Select(file => file.Name))}{(files.Count > 20 ? "\r\n..." : "")}\r\n\r\nThe current objects are kept in {backup}. Continue?",
+                    "Rubberduck - Import", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
             _progress.Run("Rubberduck - Import Application", files.Count, progress =>
             {
                 foreach (var (type, name, path) in files)
@@ -459,7 +436,7 @@ namespace Rubberduck.CodeTools
                         _access.Import(type, name, path);
                         done++;
                     }
-                    catch (COMException exception)
+                    catch (Exception exception) when (exception is COMException || exception is InvalidOperationException)
                     {
                         failed.Add($"{name}: {exception.Message}");
                     }

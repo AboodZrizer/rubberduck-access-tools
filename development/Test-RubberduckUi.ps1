@@ -552,7 +552,7 @@ try {
     # --- tools that open a window
     function Tool([string]$group, [string]$title) { foreach ($c in (Bars $vbe 'Rubberduck Code Tools')[0].Controls) { if ($c.Caption -eq $group) { foreach ($t in $c.Controls) { if ($t.Caption -eq $title) { return $t } } } } }
     foreach ($item in @(@('SQL', 'Run SQL...', 'Rubberduck - Run SQL (read only)'), @('SQL', 'Check Saved Queries and Links', 'Rubberduck - Saved Queries and Links'), @('Access', 'Find Unused Objects and Fields', 'Rubberduck - Names that Occur Nowhere'),
-            @('Access', 'Where Used...', 'Rubberduck - Where Used'), @('Access', 'Rename in Application...', 'Rubberduck - Rename in Application'), @('Access', 'Build...', 'Rubberduck - Build'), @('Editing', 'Edit Selected Lines...', 'Rubberduck - Edit 1 Lines'),
+            @('Access', 'Project Guide for AI Tools (AGENTS.md)', 'Rubberduck - AGENTS'), @('Access', 'Where Used...', 'Rubberduck - Where Used'), @('Access', 'Rename in Application...', 'Rubberduck - Rename in Application'), @('Access', 'Build...', 'Rubberduck - Build'), @('Editing', 'Edit Selected Lines...', 'Rubberduck - Edit 1 Lines'),
             @('History', 'Versions of Module...', ("Rubberduck - Versions of " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Checks', 'Error Handling of Module', ("Rubberduck - Error Handling - " + $vbe.ActiveCodePane.CodeModule.Parent.Name)), @('Appearance', 'VBE Icon...', 'Rubberduck - VBE Icon'), @('AI', 'Settings...', 'Rubberduck - AI Settings'))) {
         $button = Tool $item[0] $item[1]
         if ($button) { $button.Execute() }
