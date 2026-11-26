@@ -104,6 +104,10 @@ try {
     Tool 'Check Design of Forms and Reports' 'Design'; $p = Window 'Rubberduck - Design of Forms and Reports' 60; Check 'Design check opens' ($true); [M]::Shot($p, (Join-Path $Out 'design-check.png')); [void][H]::PostMessage($p, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
     Tool 'Style Forms and Reports...' 'Design'; $p = Window 'Rubberduck - Style Forms and Reports' 60; [M]::Shot($p, (Join-Path $Out 'style.png')); Push $p 'Style Ticked'
     $s = Window 'Rubberduck - Style' 60; $m = [H]::Statics($s); Push $s 'OK'; Check 'Forms styled' ($m -match '1 forms and reports have the new style' -and $m -notmatch 'refused') $m
+    Tool 'Theme Designer...' 'Design'; $p = Window 'Rubberduck - Theme Designer' 60; [M]::Shot($p, (Join-Path $Out 'theme.png'))
+    Enter $p 'Accent 1' '#FFEE00'; Start-Sleep 1; [M]::Shot($p, (Join-Path $Out 'theme-bad.png')); Check 'Theme designer opens and takes a colour' ([H]::Text((Part $p 'Accent 1')) -eq '#FFEE00')
+    Push $p 'Close'; Start-Sleep 1; Check 'Theme designer closes' ([H]::Find($script:accessPid, 'Rubberduck - Theme Designer') -eq [IntPtr]::Zero)
+
     $code = $null; $c = $null; $app.DoCmd.RunCommand(126)
 }
 catch { Check 'Designers' $false "$_ $($_.ScriptStackTrace)" }

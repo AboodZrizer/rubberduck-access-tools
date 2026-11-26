@@ -142,6 +142,7 @@ namespace Rubberduck.CodeTools
             yield return new CodeTool(Group, "Check Design of Forms and Reports", Check);
             yield return new CodeTool(Group, "Style Forms and Reports...", Style);
             yield return new CodeTool(Group, "Undo Last Styling", Undo);
+            yield return new CodeTool(Group, "Theme Designer...", () => { using (var form = new ThemeDesignerForm(_files)) form.ShowDialog(); });
         }
 
         /// <summary>The width of a text in twips.</summary>
