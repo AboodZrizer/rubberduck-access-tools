@@ -24,7 +24,8 @@ namespace Rubberduck.VBEditor.SafeComWrappers.Abstract
             TApplication application;
             try
             {
-                application = (TApplication) Marshal.GetActiveObject($"{applicationName}.Application");
+                // GetActiveObject returns the instance registered first, which may be another Access than this one.
+                application = OwnApplication.Find(applicationName) as TApplication ?? (TApplication) Marshal.GetActiveObject($"{applicationName}.Application");
             }
             catch (COMException exception)
             {
@@ -244,6 +245,38 @@ namespace Rubberduck.VBEditor.SafeComWrappers.Abstract
         ~HostApplicationBase()
         {
             Dispose(false);
+        }
+    }
+    /// <summary>The application object of this process, found through its main window.</summary>
+    internal static class OwnApplication
+    {
+        private static readonly Dictionary<string, string> MainWindowClasses = new Dictionary<string, string> { ["Access"] = "OMain" };
+        private delegate bool EnumWindowsProc(IntPtr window, IntPtr parameter);
+        [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr parameter);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int length);
+        [DllImport("oleacc.dll")] private static extern int AccessibleObjectFromWindow(IntPtr window, uint id, ref Guid iid, [MarshalAs(UnmanagedType.IDispatch)] out object result);
+
+        /// <returns>null when the main window of the application is not known or not found.</returns>
+        public static object Find(string applicationName)
+        {
+            if (!MainWindowClasses.TryGetValue(applicationName, out var windowClass)) return null;
+            var own = System.Diagnostics.Process.GetCurrentProcess().Id;
+            var main = IntPtr.Zero;
+            EnumWindows((window, parameter) =>
+            {
+                GetWindowThreadProcessId(window, out var process);
+                if (process != own) return true;
+                var name = new System.Text.StringBuilder(32);
+                GetClassName(window, name, name.Capacity);
+                if (name.ToString() != windowClass) return true;
+                main = window;
+                return false;
+            }, IntPtr.Zero);
+            if (main == IntPtr.Zero) return null;
+            var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
+            const uint nativeObjectModel = 0xFFFFFFF0;
+            return AccessibleObjectFromWindow(main, nativeObjectModel, ref dispatch, out var result) == 0 ? result : null;
         }
     }
 }

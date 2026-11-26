@@ -92,6 +92,11 @@ namespace RubberduckTests.CodeTools
             Assert.IsFalse(plan.Any(c => c.Target == "img"));
             Assert.IsFalse(plan.Any(c => c.Target == "Section 0" && c.Property == "BackThemeColorIndex"), "already the background");
             var fontsOnly = DesignStyle.Plan(form, new StyleOptions { ThemeColours = false, FontSize = 10 });
+            var title = Control("lblBig", DesignTypes.Label, 100, 900);
+            title.FontSize = 20;
+            form.Controls.Add(title);
+            Assert.IsFalse(DesignStyle.Plan(form, new StyleOptions { FontSize = 9 }).Any(c => c.Target == "lblBig" && c.Property == "FontSize"));
+            Assert.IsTrue(DesignStyle.Plan(form, new StyleOptions { FontSize = 9, KeepHeadings = false }).Any(c => c.Target == "lblBig" && c.Property == "FontSize"));
             Assert.IsTrue(fontsOnly.All(c => c.Property == "FontName" || c.Property == "FontSize"));
             StringAssert.Contains("modern buttons", DesignStyle.Describe(plan));
         }

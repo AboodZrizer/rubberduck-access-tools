@@ -255,12 +255,18 @@ namespace Rubberduck.CodeTools
         {
             using (var form = new ToolForm { Text = "Rubberduck - Style Forms and Reports", Size = new Size(880, 600), ShowInTaskbar = false, MinimizeBox = false })
             {
-                var font = new ComboBox { Width = 180, AccessibleName = "Font" };
-                font.Items.AddRange(new object[] { "Segoe UI", "Aptos", "Calibri", "Tahoma", "Arial", "(keep)" });
+                var ok = new Button { Text = "Style Ticked", DialogResult = DialogResult.OK };
+                // Any font of this computer and any size; the users of the database need the font, too.
+                var font = new ComboBox { Width = 220, AccessibleName = "Font", AutoCompleteMode = AutoCompleteMode.Suggest, AutoCompleteSource = AutoCompleteSource.ListItems, MaxDropDownItems = 25 };
+                var installed = FontFamily.Families.Select(family => family.Name).ToList();
+                font.Items.Add("(keep)");
+                font.Items.AddRange(installed.Cast<object>().ToArray());
                 font.Text = options.FontName;
-                var size = new ComboBox { Width = 80, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Size" };
-                size.Items.AddRange(new object[] { "(keep)", "9", "10", "11", "12" });
+                var size = new ComboBox { Width = 80, AccessibleName = "Size" };
+                size.Items.AddRange(new object[] { "(keep)", "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28" });
                 size.SelectedIndex = 0;
+                var headings = new CheckBox { Text = "Keep titles (14 pt and more)", AutoSize = true, Checked = options.KeepHeadings, Margin = new Padding(12, 6, 3, 0) };
+                var note = new Label { AutoSize = true, ForeColor = Color.Firebrick, Margin = new Padding(12, 7, 3, 0) };
                 var colours = new CheckBox { Text = "Theme colours (follow the theme of the database)", AutoSize = true, Checked = options.ThemeColours };
                 var buttons = new CheckBox { Text = "Modern buttons (flat, rounded, hover colour)", AutoSize = true, Checked = options.ModernButtons };
                 var band = new CheckBox { Text = "Coloured header", AutoSize = true, Checked = options.HeaderBand };
@@ -271,8 +277,15 @@ namespace Rubberduck.CodeTools
                 foreach (var design in designs) list.Items.Add(new ListViewItem(new[] { design.Title, string.Empty }) { Tag = design, Checked = true });
                 void Read()
                 {
-                    options.FontName = font.Text == "(keep)" ? null : font.Text.Trim();
-                    options.FontSize = size.SelectedIndex > 0 ? double.Parse(size.Text) : 0;
+                    var name = font.Text.Trim();
+                    var known = name.Length == 0 || name == "(keep)" || installed.Contains(name, StringComparer.OrdinalIgnoreCase);
+                    var number = double.TryParse(size.Text, out var points) && points >= 6 && points <= 72 && points * 2 == Math.Floor(points * 2);
+                    options.FontName = name.Length == 0 || name == "(keep)" || !known ? null : installed.First(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+                    options.FontSize = number ? points : 0;
+                    options.KeepHeadings = headings.Checked;
+                    headings.Enabled = number;
+                    note.Text = !known ? "This font is not on this computer." : size.Text != "(keep)" && size.Text.Length > 0 && !number ? "Size: 6 to 72, in steps of 0.5." : string.Empty;
+                    ok.Enabled = note.Text.Length == 0;
                     options.ThemeColours = colours.Checked;
                     options.ModernButtons = buttons.Checked;
                     options.HeaderBand = band.Checked;
@@ -282,12 +295,12 @@ namespace Rubberduck.CodeTools
                 }
                 foreach (var box in new[] { colours, buttons, band, rows }) box.CheckedChanged += (s, e) => Read();
                 font.TextChanged += (s, e) => Read();
-                size.SelectedIndexChanged += (s, e) => Read();
+                size.TextChanged += (s, e) => Read();
+                headings.CheckedChanged += (s, e) => Read();
                 var fontRow = new FlowLayoutPanel { AutoSize = true };
-                fontRow.Controls.AddRange(new Control[] { new Label { Text = "Font", AutoSize = true, Margin = new Padding(3, 7, 3, 0) }, font, new Label { Text = "Size", AutoSize = true, Margin = new Padding(12, 7, 3, 0) }, size });
+                fontRow.Controls.AddRange(new Control[] { new Label { Text = "Font", AutoSize = true, Margin = new Padding(3, 7, 3, 0) }, font, new Label { Text = "Size", AutoSize = true, Margin = new Padding(12, 7, 3, 0) }, size, headings, note });
                 var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(0, 0, 0, 8) };
-                top.Controls.AddRange(new Control[] { fontRow, colours, buttons, band, rows, new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 3, 0), Text = "Positions and sizes are not changed. Each form and report is saved first; 'Undo Last Styling' puts it back." } });
-                var ok = new Button { Text = "Style Ticked", DialogResult = DialogResult.OK };
+                top.Controls.AddRange(new Control[] { fontRow, colours, buttons, band, rows, new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 8, 3, 0), Text = "Positions and sizes are not changed. Choose a font that the computers of your users have, too. Each form and report is saved first; 'Undo Last Styling' puts it back." } });
                 var cancel = new Button { Text = "Cancel", DialogResult = DialogResult.Cancel };
                 var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
                 bottom.Controls.AddRange(new Control[] { cancel, ok });

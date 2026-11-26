@@ -33,6 +33,7 @@ static string Name(IntPtr h) { var g = new Guid("618736E0-3C3D-11CF-810C-00AA003
 public static IntPtr Find(int pid, string title) { var r = IntPtr.Zero; EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h) && Text(h) == title) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
 public static IntPtr Child(IntPtr w, string name, string type) { var r = IntPtr.Zero; EnumChildWindows(w, (h, p) => { var c = Class(h); if (type != "" ? c.Contains(type) && Text(h).Replace("&", "") == name : !c.Contains("STATIC") && !c.Contains("BUTTON") && Name(h) == name) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
 public static void Set(IntPtr h, string text) { if (Class(h).Contains("COMBOBOX")) { var e = FindWindowEx(h, IntPtr.Zero, "Edit", null); if (e != IntPtr.Zero) { SendMessage(e, 0xB1, IntPtr.Zero, (IntPtr)(-1)); SendMessage(e, 0x100, (IntPtr)0x2E, (IntPtr)1); SendMessage(e, 0x303, IntPtr.Zero, IntPtr.Zero); foreach (var ch in text) PostMessage(e, 0x102, (IntPtr)ch, (IntPtr)1); System.Threading.Thread.Sleep(500); return; } } SendMessage(h, 12, IntPtr.Zero, text); }
+public static string Titles(int pid) { var t = ""; EnumWindows((h, p) => { int q; GetWindowThreadProcessId(h, out q); if (q == pid && IsWindowVisible(h) && Text(h) != "") t += "[" + Text(h) + ": " + Statics(h) + "] "; return true; }, IntPtr.Zero); return t; }
 public static string Statics(IntPtr w) { var t = ""; EnumChildWindows(w, (h, p) => { if (Class(h) == "STATIC") t += Text(h) + " "; return true; }, IntPtr.Zero); return t; }
 public static IntPtr Tree(IntPtr w) { var r = IntPtr.Zero; EnumChildWindows(w, (h, p) => { if (Class(h).Contains("TREEVIEW")) { r = h; return false; } return true; }, IntPtr.Zero); return r; } }
 '@
@@ -40,7 +41,7 @@ $AE = [System.Windows.Automation.AutomationElement]
 function Prop($property, $value) { New-Object System.Windows.Automation.PropertyCondition($property, $value) }
 function Window([string]$title, [int]$seconds = 20) {
     for ($i = 0; $i -lt $seconds * 4; $i++) { $w = [H]::Find($script:accessPid, $title); if ($w -ne [IntPtr]::Zero) { Start-Sleep -Milliseconds 700; return $w }; Start-Sleep -Milliseconds 250 }
-    throw "No window '$title'"
+    throw "No window '$title'; open: $([H]::Titles($script:accessPid))"
 }
 function Part($window, [string]$name, [string]$type = '') { $e = [H]::Child($window, $name, $type); if ($e -eq [IntPtr]::Zero) { throw "No '$name'" }; $e }
 function Push($window, [string]$name) { [void][H]::PostMessage((Part $window $name 'BUTTON'), 0xF5, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 1200 }

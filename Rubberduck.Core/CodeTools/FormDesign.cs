@@ -151,6 +151,8 @@ namespace Rubberduck.CodeTools
         public string FontName { get; set; } = "Segoe UI";
         /// <summary>0 keeps the sizes.</summary>
         public double FontSize { get; set; }
+        /// <summary>Texts of 14 pt and more (titles) keep their size.</summary>
+        public bool KeepHeadings { get; set; } = true;
         public bool ThemeColours { get; set; } = true;
         public bool ModernButtons { get; set; } = true;
         public bool HeaderBand { get; set; } = true;
@@ -207,7 +209,7 @@ namespace Rubberduck.CodeTools
                 if (control.HasText || control.Type == DesignTypes.Tab || control.Type == DesignTypes.OptionGroup)
                 {
                     if (!string.IsNullOrEmpty(options.FontName)) Set(control.Name, "FontName", options.FontName, control.FontName);
-                    if (options.FontSize > 0 && control.FontSize < 14) Set(control.Name, "FontSize", options.FontSize, control.FontSize);
+                    if (options.FontSize > 0 && (!options.KeepHeadings || control.FontSize < 14)) Set(control.Name, "FontSize", options.FontSize, control.FontSize);
                 }
                 if (!options.ThemeColours) continue;
                 if (button && options.ModernButtons)
