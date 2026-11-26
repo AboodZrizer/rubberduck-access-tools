@@ -49,8 +49,8 @@ function Text($window, [string]$name) { [H]::Text((Part $window $name)) }
 $failed = 0
 function Check([string]$name, [bool]$ok, $detail = '') { if (-not $ok) { $script:failed++ }; '[{0}] {1} {2}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail }
 function Message { $w = Window 'Rubberduck - Menus and Ribbon'; $t = [H]::Statics($w); Push $w 'OK'; $t }
-function Tool([string]$title) {
-    foreach ($b in $script:app.VBE.CommandBars) { if ($b.Name -eq 'Rubberduck Code Tools') { foreach ($t in $b.Controls) { if ($t.Caption -eq 'Access') { foreach ($g in $t.Controls) { if ($g.Caption -eq 'Menus and Ribbon') { foreach ($k in $g.Controls) { if ($k.Caption -eq $title) { $k.Execute(); return } } } } } } } }
+function Tool([string]$title, [string]$group = 'Menus and Ribbon') {
+    foreach ($b in $script:app.VBE.CommandBars) { if ($b.Name -eq 'Rubberduck Code Tools') { foreach ($t in $b.Controls) { if ($t.Caption -eq 'Access') { foreach ($g in $t.Controls) { if ($g.Caption -eq $group) { foreach ($k in $g.Controls) { if ($k.Caption -eq $title) { $k.Execute(); return } } } } } } } }
     throw "No tool $title"
 }
 function Stop-App { try { $script:app.Quit(2) } catch {}; [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($script:app); [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $p = Get-Process -Id $script:accessPid -ErrorAction SilentlyContinue; if ($p -and -not $p.WaitForExit(20000)) { Stop-Process -Id $script:accessPid -Force } }
@@ -63,6 +63,12 @@ try {
     $c = $app.VBE.ActiveVBProject.VBComponents.Add(1); $c.Name = 'modA'; $c.CodeModule.DeleteLines(1, $c.CodeModule.CountOfLines)
     $c.CodeModule.InsertLines(1, "Option Compare Database`r`nPublic Hits As Long`r`nPublic Sub Hit()`r`n    Hits = Hits + 1`r`nEnd Sub`r`nPublic Function HitCount() As Long`r`n    HitCount = Hits`r`nEnd Function"); $app.DoCmd.Save(5, 'modA')
     $f = $app.CreateForm(); $formName = $f.Name; $app.DoCmd.Close(2, $formName, 1); $f = $null
+    $app.CurrentDb().Execute('CREATE TABLE People (ID COUNTER PRIMARY KEY, FullName TEXT(50), City TEXT(30))', 128); $app.CurrentDb().Execute("INSERT INTO People (FullName, City) VALUES ('Lina Haddad', 'Amman')", 128); $app.CurrentDb().Execute("INSERT INTO People (FullName, City) VALUES ('Omar Saleh', 'Irbid')", 128)
+    $f = $app.CreateForm(); $styleName = $f.Name; $f.RecordSource = 'People'; $f.DefaultView = 1; $f.Caption = 'People'; $app.RunCommand(36); $f.Section(1).Height = 600; $f.Section(0).Height = 500
+    $k = $app.CreateControl($styleName, 100, 1, '', '', 120, 120, 3000, 400); $k.Caption = 'People'; $k.FontSize = 14; $k.ForeColor = 8421504
+    foreach ($x in @(@('FullName', 120, 2400), @('City', 2640, 1800))) { $k = $app.CreateControl($styleName, 109, 0, '', $x[0], $x[1], 80, $x[2], 340); $k.Name = 'txt' + $x[0]; $k.FontName = 'Times New Roman'; $k.ForeColor = 255 }
+    $k = $app.CreateControl($styleName, 104, 1, '', '', 5000, 120, 1300, 380); $k.Name = 'cmdNew'; $k.Caption = 'New person'; $k.FontName = 'Courier New'
+    $k = $null; $f = $null; $app.DoCmd.Close(2, $styleName, 1)
     $app.VBE.MainWindow.Visible = $true
     for ($i = 0; $i -lt 90 -and @(foreach ($b in $app.VBE.CommandBars) { $b.Name }) -notcontains 'Rubberduck Code Tools'; $i++) { Start-Sleep 1 }
     Start-Sleep 5
@@ -93,6 +99,10 @@ try {
     Push $w 'Save'; $m = Message; Check 'Ribbon saved' ($m -match '1 ribbons are saved') $m
     Tool 'Use Ribbon for Application, Form or Report...'; $p = Window 'Rubberduck - Use Ribbon'; Push $p 'OK'; $m = Message; Check 'Startup ribbon chosen' ($m -match 'Close and open') $m
     $code = $app.VBE.ActiveVBProject.VBComponents.Item('mod_Ribbon').CodeModule; Check 'The wrapper calls the procedure' ($code.Lines(1, $code.CountOfLines) -match 'Public Sub Ribbon_button1\(control As Object\)\r\n.*\r\n    modA\.Hit')
+
+    Tool 'Check Design of Forms and Reports' 'Design'; $p = Window 'Rubberduck - Design of Forms and Reports' 60; Check 'Design check opens' ($true); [M]::Shot($p, (Join-Path $Out 'design-check.png')); [void][H]::PostMessage($p, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+    Tool 'Style Forms and Reports...' 'Design'; $p = Window 'Rubberduck - Style Forms and Reports' 60; [M]::Shot($p, (Join-Path $Out 'style.png')); Push $p 'Style Ticked'
+    $s = Window 'Rubberduck - Style' 60; $m = [H]::Statics($s); Push $s 'OK'; Check 'Forms styled' ($m -match '1 forms and reports have the new style' -and $m -notmatch 'refused') $m
     $code = $null; $c = $null; $app.DoCmd.RunCommand(126)
 }
 catch { Check 'Designers' $false "$_ $($_.ScriptStackTrace)" }
@@ -108,6 +118,10 @@ try {
     $button = $main.FindFirst('Descendants', (Prop $AE::NameProperty 'RDPress')); [M]::Shot([IntPtr]$app.hWndAccessApp(), (Join-Path $Out 'access.png'))
     [Press]::Later($button); Start-Sleep 3
     Check 'The ribbon button runs the procedure' ($app.Run('HitCount') -eq 1) "$($app.Run('HitCount'))"
+    $app.DoCmd.OpenForm($styleName); Start-Sleep 2; [M]::Shot([IntPtr]$app.Screen.ActiveForm.Hwnd, (Join-Path $Out 'styled-form.png')); $app.DoCmd.Close(2, $styleName, 2)
+    $app.VBE.MainWindow.Visible = $true; for ($i = 0; $i -lt 90 -and @(foreach ($b in $app.VBE.CommandBars) { $b.Name }) -notcontains 'Rubberduck Code Tools'; $i++) { Start-Sleep 1 }; Start-Sleep 3
+    Tool 'Undo Last Styling' 'Design'; $s = Window 'Rubberduck - Undo Styling' 60; Push $s 'Yes'; $s = Window 'Rubberduck - Undo Styling' 60; $m = [H]::Statics($s); Push $s 'OK'; Check 'Styling undone' ($m -match '1 forms and reports are back') $m
+    $app.DoCmd.OpenForm($styleName); Start-Sleep 2; [M]::Shot([IntPtr]$app.Screen.ActiveForm.Hwnd, (Join-Path $Out 'unstyled-form.png')); $app.DoCmd.Close(2, $styleName, 2)
 }
 catch { Check 'Ribbon in Access' $false "$_" }
 finally { Stop-App }

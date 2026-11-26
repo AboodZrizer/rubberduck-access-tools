@@ -25,7 +25,7 @@ namespace Rubberduck.UI.Command.MenuItems.ParentMenus
         {
             (Code, new[] { "Editing", "Snippets", "Error Handler", "Headers", "Line Numbers", "History" }),
             (Quality, new[] { "Checks", "Analysis", "Profiler" }),
-            (Access, new[] { "Application", "Menus and Ribbon", "Git", "Database", "SQL" }),
+            (Access, new[] { "Application", "Design", "Menus and Ribbon", "Git", "Database", "SQL" }),
             (Ai, new[] { "AI" }),
             (Windows, new[] { "Appearance" })
         };

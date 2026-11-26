@@ -173,6 +173,37 @@ try {
     $told = $app.Run('TryErrorText'); Check 'ErrorText keeps the error' ($told -match '^\d+\|.*\w') $told
     $app.DoCmd.DeleteObject(5, 'mod_ErrorText')
 
+
+    # Design checks and styling
+    $f = $app.CreateForm(); $styled = $f.Name; $f.DefaultView = 1; $app.RunCommand(36)  # acCmdFormHdrFtr: header and footer
+    $f.Section(1).Height = 700; $f.Section(0).BackColor = 16777215
+    $l = $app.CreateControl($styled, 100, 1, '', '', 100, 100, 1200, 400); $l.Name = 'lblTitle'; $l.Caption = 'Customers'
+    $t1 = $app.CreateControl($styled, 109, 0, '', '', 100, 100, 1500, 315); $t1.Name = 'txtA'; $t1.ForeColor = 255
+    $t2 = $app.CreateControl($styled, 109, 0, '', '', 900, 200, 1500, 315); $t2.Name = 'txtB'
+    $l2 = $app.CreateControl($styled, 100, 0, '', '', 100, 900, 500, 300); $l2.Name = 'lblLong'; $l2.Caption = 'A caption that is much too long'
+    $l3 = $app.CreateControl($styled, 100, 0, '', '', 100, 1400, 1500, 300); $l3.Name = 'lblPale'; $l3.Caption = 'Pale'; $l3.ForeColor = 14540253
+    $b = $app.CreateControl($styled, 104, 0, '', '', 3000, 900, 1400, 400); $b.Name = 'cmdSave'; $b.Caption = 'Save'
+    $f = $null; $l = $null; $t1 = $null; $t2 = $null; $l2 = $null; $l3 = $null; $b = $null; $app.DoCmd.Close(2, $styled, 1)
+    $design = Call 'Design' @(2, $styled)
+    $measure = [Func[string, string, double, bool, int]]{ param($text, $font, $size, $bold) $core.GetType('Rubberduck.CodeTools.DesignToolSet').GetMethod('Measure', [Reflection.BindingFlags]'Static,NonPublic').Invoke($null, @($text, $font, $size, $bold)) }
+    $checks = $core.GetType('Rubberduck.CodeTools.DesignChecks')
+    $found = @($checks.GetMethod('Find').Invoke($null, @($design, $measure)) | ForEach-Object { $_.ToString() })
+    Check 'Design read' ($design.Controls.Count -eq 6 -and $design.Sections.Count -ge 3 -and ($design.Controls | Where-Object Name -eq 'cmdSave').Type -eq 104) "$($design.Controls.Count) controls"
+    foreach ($expect in 'txtA: overlaps txtB', "lblLong: the caption", 'lblPale: is hard to read') { Check "Design check: $expect" (@($found | Where-Object { $_.StartsWith($expect) }).Count -eq 1) ($found -join ' | ') }
+    $options = [Activator]::CreateInstance($core.GetType('Rubberduck.CodeTools.StyleOptions')); $options.FontSize = 10
+    $plan = $core.GetType('Rubberduck.CodeTools.DesignStyle').GetMethod('Plan').Invoke($null, @($design, $options))
+    $before = Call 'ObjectText' @(2, $styled); $backup = Join-Path $work 'styled.txt'; [IO.File]::WriteAllText($backup, $before)
+    $refused = @(Call 'ApplyDesign' @(2, $styled, $plan)); Check 'Access accepts every style change' ($refused.Count -eq 0) ($refused -join ' | ')
+    $after = Call 'Design' @(2, $styled); $b = $after.Controls | Where-Object Name -eq 'cmdSave'; $t1 = $after.Controls | Where-Object Name -eq 'txtA'
+    Check 'Styled: theme colours, font, modern button' ($t1.ForeThemeColorIndex -eq 0 -and $t1.FontName -eq 'Segoe UI' -and $t1.FontSize -eq 10 -and $b.More['UseTheme'] -and $b.More['Shape'] -eq 1 -and $after.Section(1).BackThemeColorIndex -eq 4) "fore $($t1.ForeThemeColorIndex) $($t1.FontName) shape $($b.More['Shape'])"
+    $found = @($checks.GetMethod('Find').Invoke($null, @($after, $measure)) | ForEach-Object { $_.ToString() })
+    Check 'Styled: readable, no fixed colours' (-not ($found | Where-Object { $_ -match 'hard to read|fixed colours' })) ($found -join ' | ')
+    $replan = $core.GetType('Rubberduck.CodeTools.DesignStyle').GetMethod('Plan').Invoke($null, @($after, $options))
+    Check 'Styling again changes nothing' ($replan.Count -eq 0) (($replan | ForEach-Object { $_.ToString() }) -join ' | ')
+    Call 'Import' @(2, $styled, $backup); $again = Call 'ObjectText' @(2, $styled)
+    Check 'Undo puts the form back' (-not (Compare-Object (@($core.GetType('Rubberduck.CodeTools.AccessObjectText')::Normalize($again) -split "`r`n") -ne '') (@($core.GetType('Rubberduck.CodeTools.AccessObjectText')::Normalize($before) -split "`r`n") -ne ''))) ((Compare-Object ($before -split "`r`n") ($again -split "`r`n") | Select-Object -First 6 | ForEach-Object { "$($_.SideIndicator)$($_.InputObject)" }) -join ' ## ')
+    $app.DoCmd.DeleteObject(2, $styled)
+
     # Right-click menus and ribbons
     function AddCode($name, $kind, $code) { $c = $app.VBE.ActiveVBProject.VBComponents.Add($kind); $c.Name = $name; $m = $c.CodeModule; if ($m.CountOfLines) { $m.DeleteLines(1, $m.CountOfLines) }; $m.InsertLines(1, $code); $app.DoCmd.Save(5, $name) }
     $menuCode = $core.GetType('Rubberduck.CodeTools.ContextMenuCode'); $itemType = $core.GetType('Rubberduck.CodeTools.ContextItem'); $menuType = $core.GetType('Rubberduck.CodeTools.ContextMenuModel')
