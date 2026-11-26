@@ -1,3 +1,26 @@
+# Rubberduck Access Tools
+
+**An unofficial fork of [Rubberduck](https://github.com/rubberduck-vba/Rubberduck), focused on Microsoft Access.**
+It is not made, checked or supported by the Rubberduck project. Questions and bugs of this fork belong in this repository, not in the official one.
+
+What it adds, among others: Git export and import for Access, where used and rename across the whole application, CRUD generators,
+right-click menu and ribbon designers, design checks and modern styling of forms, a theme designer, an AI assistant, and many code tools.
+The list of changes and their dates is in [CHANGES.md](CHANGES.md); screenshots are in [docs/screenshots](docs/screenshots).
+
+### Before installing
+- **Uninstall the official Rubberduck first.** This fork uses the same COM registration (ProgID and GUIDs), so the two cannot be installed together.
+- Work on a copy of your database until you know the tools. Tools that change a database make a backup first, but there is no warranty (see the license below).
+- **AI assistant:** nothing is sent until you press Send (or Ask AI). Only the text you choose goes to the service you set up, with your own key; the key is stored encrypted for your Windows account. The service's own terms apply.
+
+### License
+Rubberduck Access Tools is free software under the same **GNU General Public License v3** as Rubberduck: see [LICENSE](LICENSE).
+Copyright &copy; 2014-2023 Rubberduck project contributors; changes &copy; 2026 AboodZrizer.
+The libraries it uses and their licenses are listed in [docs/Attributions.md](docs/Attributions.md).
+
+---
+
+*The text below is the README of the official Rubberduck project.*
+
 <!-- ![banner](https://user-images.githubusercontent.com/5751684/113501222-8edfe880-94f1-11eb-99a9-64583e413ef3.png) -->
 
 ## Links
