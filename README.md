@@ -5,9 +5,10 @@ It is not made, checked or supported by the Rubberduck project. Questions and bu
 
 What it adds, among others: Git export and import for Access, where used and rename across the whole application, CRUD generators,
 right-click menu and ribbon designers, design checks and modern styling of forms, a theme designer, an AI assistant, and many code tools.
-The list of changes and their dates is in [CHANGES.md](CHANGES.md); screenshots are in [docs/screenshots](docs/screenshots).
+**User guide: [docs/AccessTools.md](docs/AccessTools.md).** The list of changes and their dates is in [CHANGES.md](CHANGES.md); screenshots are in [docs/screenshots](docs/screenshots).
 
 ### Before installing
+- **Download `RubberduckAccessTools.Setup.exe` from [Releases](https://github.com/AboodZrizer/rubberduck-access-tools/releases).**
 - **Uninstall the official Rubberduck first.** This fork uses the same COM registration (ProgID and GUIDs), so the two cannot be installed together.
 - Work on a copy of your database until you know the tools. Tools that change a database make a backup first, but there is no warranty (see the license below).
 - **AI assistant:** nothing is sent until you press Send (or Ask AI). Only the text you choose goes to the service you set up, with your own key; the key is stored encrypted for your Windows account. The service's own terms apply.

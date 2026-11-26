@@ -9,6 +9,8 @@
 #define WizardImageFilesDir GraphicsDir + "WizardImageFiles\"
 #define WizardSmallImageFilesDir GraphicsDir + "WizardSmallImageFiles\"
 #define AppName "Rubberduck"
+; The name users see; AppName stays the folder name of the settings and the program.
+#define ProductName "Rubberduck Access Tools"
 #define AddinDLL "Rubberduck.dll"
 #define Tlb32bit "Rubberduck.x32.tlb"
 #define Tlb64bit "Rubberduck.x64.tlb"
@@ -16,8 +18,8 @@
 #define Tlb32bitFullPath BuildDir + Tlb32bit
 #define Tlb64bitFullPath BuildDir + Tlb64bit
 #define AppVersion GetFileVersion(BuildDir + "Rubberduck.dll")
-#define AppPublisher "Rubberduck"
-#define AppURL "https://rubberduckvba.com"
+#define AppPublisher "AboodZrizer (unofficial fork of Rubberduck)"
+#define AppURL "https://github.com/AboodZrizer/rubberduck-access-tools"
 #define License IncludesDir + "eula.rtf"
 #define OutputDirectory SourcePath + "Installers\"
 #define AddinProgId "Rubberduck.Extension"
@@ -47,7 +49,7 @@
 ; The Previous language must be no when AppId uses constants
 UsePreviousLanguage=no
 AppId={code:GetAppId}
-AppName={#AppName}
+AppName={#ProductName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
 AppPublisherURL={#AppURL}
@@ -58,7 +60,7 @@ DefaultGroupName=Rubberduck
 AllowNoIcons=yes
 LicenseFile={#License}
 OutputDir={#OutputDirectory}
-OutputBaseFilename=Rubberduck.Setup
+OutputBaseFilename=RubberduckAccessTools.Setup
 Compression=lzma
 SolidCompression=yes
 
@@ -94,19 +96,19 @@ Name: {group}; Attribs: readonly
 
 [Files]
 ; Install the correct bitness binaries.
-Source: "{#BuildDir}*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs replacesameversion; Excludes: "Rubberduck.Deployment.*,olewoo.*,*.idl,*.dll.xml,*.tlb.xml,{#AddinDLL},\NativeBinaries"; Check: CheckShouldInstallFiles
-Source: "{#BuildDir}{#AddinDLL}"; DestDir: "{app}"; Flags: ignoreversion replacesameversion; Check: CheckShouldInstallFiles;
+Source: "{#BuildDir}*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs; Excludes: "Rubberduck.Deployment.*,olewoo.*,*.idl,*.dll.xml,*.tlb.xml,{#AddinDLL},\NativeBinaries"; Check: CheckShouldInstallFiles
+Source: "{#BuildDir}{#AddinDLL}"; DestDir: "{app}"; Flags: ignoreversion; Check: CheckShouldInstallFiles;
 
 ; Used for customizing the Start menu folder appearance
-Source: "desktop.ini"; DestDir: "{group}"; Attribs: hidden system; Flags: ignoreversion replacesameversion; Check: CheckShouldInstallFiles;
-Source: "{#GraphicsDir}Ducky.ico"; DestDir: "{group}"; Attribs: hidden system; Flags: ignoreversion replacesameversion; Check: CheckShouldInstallFiles;
+Source: "desktop.ini"; DestDir: "{group}"; Attribs: hidden system; Flags: ignoreversion; Check: CheckShouldInstallFiles;
+Source: "{#GraphicsDir}Ducky.ico"; DestDir: "{group}"; Attribs: hidden system; Flags: ignoreversion; Check: CheckShouldInstallFiles;
 
 ; Makes it easier to fix VBE registration issues
-Source: "{#IncludesDir}Rubberduck.RegisterAddIn.bat"; DestDir: "{app}"; Flags: ignoreversion replacesameversion;
-Source: "{#IncludesDir}Rubberduck.RegisterAddIn.reg"; DestDir: "{app}"; Flags: ignoreversion replacesameversion;
+Source: "{#IncludesDir}Rubberduck.RegisterAddIn.bat"; DestDir: "{app}"; Flags: ignoreversion;
+Source: "{#IncludesDir}Rubberduck.RegisterAddIn.reg"; DestDir: "{app}"; Flags: ignoreversion;
 
 ; 'LegacyWorkload' initial configuration (disables autocompletion and inspections that could spawn too many results in legacy code)
-Source: "{#SourcePath}\WorkloadConfigs\Legacy\rubberduck.config"; DestDir: "{userappdata}\{#AppName}"; Flags: ignoreversion replacesameversion; Check: CheckUseLegacyWorkloadConfig;
+Source: "{#SourcePath}\WorkloadConfigs\Legacy\rubberduck.config"; DestDir: "{userappdata}\{#AppName}"; Flags: ignoreversion; Check: CheckUseLegacyWorkloadConfig;
 
 [Registry]
 ; DO NOT attempt to register VBE Add-In with this section. It doesn't work
@@ -131,9 +133,9 @@ Source: "{#SourcePath}\WorkloadConfigs\Legacy\rubberduck.config"; DestDir: "{use
 #include <Italian.CustomMessages.iss>
 
 [Icons]
-Name: "{group}\{cm:ProgramOnTheWeb,{#AppName}}"; Filename: "{#AppURL}"
-Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
-Name: "{group}\{cm:RegisterAddin, {#AppName}}"; Filename: "{app}\Rubberduck.RegisterAddIn.bat"; WorkingDir: "{app}";
+Name: "{group}\{cm:ProgramOnTheWeb,{#ProductName}}"; Filename: "{#AppURL}"
+Name: "{group}\{cm:UninstallProgram,{#ProductName}}"; Filename: "{uninstallexe}"
+Name: "{group}\{cm:RegisterAddin, {#ProductName}}"; Filename: "{app}\Rubberduck.RegisterAddIn.bat"; WorkingDir: "{app}";
 
 [Code]
 ///<remarks>
@@ -553,8 +555,8 @@ end;
 ///<remarks>
 procedure RegisterAddinForIDE(const iRootKey: Integer; const sAddinSubKey: String; const sProgIDConnect: String; const bIncludeCommandLine: boolean);
 begin
-   RegWriteStringValue(iRootKey, sAddinSubKey + '\' + sProgIDConnect, 'FriendlyName', '{#AppName}');
-   RegWriteStringValue(iRootKey, sAddinSubKey + '\' + sProgIDConnect, 'Description' , '{#AppName}');
+   RegWriteStringValue(iRootKey, sAddinSubKey + '\' + sProgIDConnect, 'FriendlyName', '{#ProductName}');
+   RegWriteStringValue(iRootKey, sAddinSubKey + '\' + sProgIDConnect, 'Description' , '{#ProductName}');
    RegWriteDWordValue (iRootKey, sAddinSubKey + '\' + sProgIDConnect, 'LoadBehavior', 3);
    if bIncludeCommandLine then
    begin
@@ -651,7 +653,7 @@ end;
 ///</remarks>
 function GetUninstallDisplayName(Unused: string): string;
 begin
-  result := ExpandConstant('{#AppName} (') + GetAppSuffix() + ') {#AppVersion}';
+  result := ExpandConstant('{#ProductName} (') + GetAppSuffix() + ') {#AppVersion}';
 end;
 
 ///<remarks>
