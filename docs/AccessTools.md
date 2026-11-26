@@ -2,7 +2,7 @@
 
 Rubberduck Access Tools is an unofficial fork of [Rubberduck](https://github.com/rubberduck-vba/Rubberduck) for people who build applications in **Microsoft Access**.
 It keeps everything Rubberduck does (code inspections, unit tests, refactorings, code explorer) and adds tools for the everyday work in Access.
-This guide explains what is added and how to use it. The list of changes with dates is in [CHANGES.md](../CHANGES.md).
+Built on top of Rubberduck — thanks to its team for the foundation. This guide explains what is added and how to use it. The list of changes with dates is in [CHANGES.md](../CHANGES.md).
 
 **Contents**
 1. [Installing](#1-installing)
@@ -52,15 +52,53 @@ The **Rubberduck Code Tools** toolbar has the same tools in four drop-downs: Cod
 ![Rubberduck menu](screenshots/22-code-tools-submenu.png)
 
 ## 3. Editor
+### Module tabs
+A row of tabs directly above the code, as in modern editors, instead of the VBE's window list.
+- Click a tab to go to its module; × or a middle click closes it. A coloured marker shows the kind (module, class, form, report, document).
+- Right-click a tab: **Close**, **Close Other Tabs**, **Close All Tabs**, **Pin/Unpin**. Pinned tabs stay first and are not closed by Close Others or Close All.
+- Tabs follow renames and keep their place; the ≡ button at the right end opens the panels and the settings.
+- Rubberduck > Windows > Module Tabs shows or hides the strip.
 
-- **Module tabs** above the code window, like a modern editor; panels at the edges fly out when needed (Navigator, Open Modules, Activity).
-- **Search Symbols** (Editing toolbar): type part of a name to jump to any procedure, variable or module. `Module.name` searches in one module.
+![Module tabs](screenshots/01-tabs-and-toolbars.png)
+![Tabs in a small window](screenshots/01b-tabs-small-window.png)
+
+### Panels and auto-hide (docking)
+- **Navigator**: the procedures, properties and variables of the active module; double-click goes there.
+- **Open Modules**: every open code window; go to it, close it, close the others (also with the Delete key).
+- **Activity**: what Rubberduck is doing, live (parsing, inspections, errors), without personal data.
+- Panels dock in the VBE like its own windows (Immediate, Locals) and keep their place.
+- **Auto-hide** as in Visual Studio: a panel shrinks to a tab on the left, right or bottom edge and **flies out** over the code when you click the tab or need it, then hides again when you go back to the code. Right-click an edge tab to move it to another edge or dock it again.
+
+| Panels docked | Flyout on the right | Flyout at the bottom |
+|---|---|---|
+| ![Docked](screenshots/02-panels-docked.png) | ![Right](screenshots/02-edge-flyout-right.png) | ![Bottom](screenshots/02b-edge-flyout-bottom.png) |
+
+### Toolbars and navigation
+- **Editing** toolbar: indent, outdent, comment, uncomment, Smart Indent of the procedure or module, Search Symbols, Back and Forward.
+- **Rubberduck Code Tools** toolbar with the Code, Quality, Access and AI drop-downs.
+- Toolbar positions are remembered between sessions.
+- **Search Symbols**: type part of a name to jump to any procedure, variable or module; `Module.name` searches in one module.
 - **Back / Forward** between the places you visited.
+
+![Search symbols](screenshots/20-symbol-search.png)
+
+### Completion and quick fixes
 - **Code completion** with blocks (`If`, `For`, `Select Case`), snippets on Tab, and the names of the tables, queries, fields, forms and controls of the database.
 - **Alt+Enter** shows the inspection results of the current line with their quick fixes.
 
-![Tabs and toolbars](screenshots/01-tabs-and-toolbars.png)
 ![Completion](screenshots/26-completion.png)
+
+### Parsing and speed
+- **Rubberduck > Parse**: all open projects, the active project only, or the current module only; **Cancel Parsing** stops a parse that takes too long.
+- Long operations (indenting a project, exports) show their progress and can be cancelled.
+- Faster inspections: after a small edit only the changed modules and the modules related to them are checked again.
+- Memory leaks of the code metrics and the inspection listener are fixed.
+
+![Progress](screenshots/05-indent-project-progress.png)
+
+### Logs and diagnostic report
+- Rubberduck writes a log to `%LOCALAPPDATA%\Rubberduck\Logs`; passwords, keys, tokens, your user name and profile path, and VBA code are removed from it.
+- **Rubberduck > Export Diagnostic Report…** collects the logs, settings and system information into one zip file to attach to a bug report.
 
 ## 4. Code tools
 

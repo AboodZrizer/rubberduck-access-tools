@@ -1,6 +1,6 @@
 # Facebook post
 
-Pictures, in this order: `cover.png`, `before-after.png`, then from `docs/screenshots`: `30-ribbon-designer.png`, `29-right-click-menus.png`, `36-theme-from-ai.png`, `27-ai-assistant.png`.
+Pictures, in this order: `cover.png`, `before-after.png`, then from `docs/screenshots`: `02-edge-flyout-right.png`, `30-ribbon-designer.png`, `29-right-click-menus.png`, `36-theme-from-ai.png`, `27-ai-assistant.png`.
 
 ---
 
@@ -18,9 +18,10 @@ I spent the last weeks building a set of tools for exactly that, on top of the e
 🧩 **Generators** — class + CRUD module + typed search for any table.
 🌿 **Git for Access** — export only what changed, compare and merge, connection strings kept out of the repository.
 🤖 **AI assistant** — explain, fix, add error handling, write tests (Claude, OpenAI or a local model; nothing is sent until you press Send).
+🗂️ **A modern editor** — module tabs above the code (pin, close others), Navigator and Open Modules panels that dock or auto-hide at the edges and fly out like in Visual Studio, Search Symbols, Back/Forward, faster parsing you can cancel.
 ✅ Plus: design checks for forms, SQL ↔ VBA converter, read-only SQL runner, 64-bit API fixer, profiler, module history, code completion with your table and field names, and more.
 
-It is **free and open source (GPLv3)**, an unofficial fork of Rubberduck — all credit for the foundation goes to the Rubberduck team.
+It is **free and open source (GPLv3)**, an unofficial fork built on top of Rubberduck — thanks to the Rubberduck team for the foundation.
 
 📥 Download and user guide: https://github.com/AboodZrizer/rubberduck-access-tools
 

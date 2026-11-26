@@ -13,6 +13,10 @@ right-click menu and ribbon designers, design checks and modern styling of forms
 - Work on a copy of your database until you know the tools. Tools that change a database make a backup first, but there is no warranty (see the license below).
 - **AI assistant:** nothing is sent until you press Send (or Ask AI). Only the text you choose goes to the service you set up, with your own key; the key is stored encrypted for your Windows account. The service's own terms apply.
 
+### Support
+If these tools save you time, please **star the repository**. Donations to this fork: *(link to be added)*.
+The official Rubberduck project has its own donation page below; money given there goes to the Rubberduck team, not to this fork.
+
 ### License
 Rubberduck Access Tools is free software under the same **GNU General Public License v3** as Rubberduck: see [LICENSE](LICENSE).
 Copyright &copy; 2014-2023 Rubberduck project contributors; changes &copy; 2026 AboodZrizer.
@@ -20,7 +24,7 @@ The libraries it uses and their licenses are listed in [docs/Attributions.md](do
 
 ---
 
-*The text below is the README of the official Rubberduck project.*
+*The text below is the README of the official Rubberduck project.* Built on top of Rubberduck — thanks to its team for the foundation.
 
 <!-- ![banner](https://user-images.githubusercontent.com/5751684/113501222-8edfe880-94f1-11eb-99a9-64583e413ef3.png) -->
 
@@ -32,9 +36,9 @@ The libraries it uses and their licenses are listed in [docs/Attributions.md](do
 - [Wiki](https://github.com/rubberduck-vba/Rubberduck/wiki)
 - [Website](https://rubberduckvba.com)
 - [Blog](https://rubberduckvba.blog)
-- [Shop](https://ko-fi.com/rubberduckvba/shop)
+- [Shop](https://ko-fi.com/rubberduckvba/shop) (the official Rubberduck project)
 
-<a href='https://ko-fi.com/N4N2IWEIG' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi1.png?v=3' border='0' alt='Support us on ko-fi.com' /></a>
+<a href='https://ko-fi.com/N4N2IWEIG' target='_blank'><img height='36' style='border:0px;height:36px;' src='https://storage.ko-fi.com/cdn/kofi1.png?v=3' border='0' alt='Support the official Rubberduck project on ko-fi.com' /></a> <sub>(donations to the official Rubberduck team)</sub>
 
 ## Releases
 
