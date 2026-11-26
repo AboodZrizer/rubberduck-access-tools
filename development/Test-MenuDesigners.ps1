@@ -108,6 +108,37 @@ try {
     Enter $p 'Accent 1' '#FFEE00'; Start-Sleep 1; [M]::Shot($p, (Join-Path $Out 'theme-bad.png')); Check 'Theme designer opens and takes a colour' ([H]::Text((Part $p 'Accent 1')) -eq '#FFEE00')
     Push $p 'Close'; Start-Sleep 1; Check 'Theme designer closes' ([H]::Find($script:accessPid, 'Rubberduck - Theme Designer') -eq [IntPtr]::Zero)
 
+    # Describe (AI), answered by a fake service on this computer: no key, nothing leaves the computer.
+    $aiFile = Join-Path $env:APPDATA 'Rubberduck\CodeTools\Ai.txt'; $aiBackup = "$aiFile.designer-test"
+    if (Test-Path $aiFile) { Copy-Item $aiFile $aiBackup -Force }
+    New-Item -ItemType Directory -Force (Split-Path $aiFile) | Out-Null
+    [IO.File]::WriteAllText($aiFile, "Enabled=True`r`nService=Local (Ollama, LM Studio)`r`nEndpoint=http://localhost:18765/v1/chat/completions`r`nModel=fake`r`nProtectedKey=`r`nAgreedHost=localhost`r`n")
+    $request = Join-Path $Out 'ai-request.json'; Remove-Item $request -ErrorAction SilentlyContinue
+    $server = Start-Job -ArgumentList $request -ScriptBlock { param($log)
+        $l = New-Object Net.HttpListener; $l.Prefixes.Add('http://localhost:18765/'); $l.Start()
+        $c = $l.GetContext(); $body = (New-Object IO.StreamReader($c.Request.InputStream)).ReadToEnd(); [IO.File]::WriteAllText($log, $body)
+        $theme = '{"name":"Clinic Teal","colors":["1F2933","FFFFFF","0B4F55","F1F6F6","7FD1D8","2F855A","B7791F","C05621","2B6CB0","6B46C1","0E7C86","6B46C1"],"headingFont":"Segoe UI Semibold","bodyFont":"Segoe UI","arabicHeadingFont":"Tahoma","arabicBodyFont":"Tahoma","reasons":"Teal from the logo, calm neutrals, large contrast for older users."}'
+        $reply = [Text.Encoding]::UTF8.GetBytes((@{ choices = @(@{ message = @{ role = 'assistant'; content = $theme }; finish_reason = 'stop' }) } | ConvertTo-Json -Depth 6))
+        $c.Response.ContentType = 'application/json'; $c.Response.OutputStream.Write($reply, 0, $reply.Length); $c.Response.Close(); $l.Stop() }
+    try {
+        Start-Sleep 2
+        Tool 'Theme Designer...' 'Design'; $p = Window 'Rubberduck - Theme Designer' 60
+        Push $p 'Describe (AI)...'; $d = Window 'Rubberduck - Describe a Theme' 30
+        Enter $d 'Description' 'A calm theme for a medical clinic, logo colour #0E7C86, Arabic users, many older people.'; Push $d 'Ask AI'
+        for ($i = 0; $i -lt 40 -and [H]::Find($script:accessPid, 'Rubberduck - Describe a Theme') -ne [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500 }
+        $why = Text $p 'Why these colours'
+        Check 'The AI theme is shown with its reasons' ($why -match '^AI: Teal from the logo' -and $why -match 'Accent 1 made darker') $why
+        Check 'Accent 1 was made readable' ((Text $p 'Accent 1') -ne '#7FD1D8') (Text $p 'Accent 1')
+        $sent = if (Test-Path $request) { [IO.File]::ReadAllText($request) } else { '' }
+        Check 'Only the description and the colours were sent' ($sent -match 'medical clinic' -and $sent -match '242424' -and $sent -notmatch 'modA|FullName|Lina Haddad|Form1') $sent.Length
+        [M]::Shot($p, (Join-Path $Out 'theme-ai.png')); Push $p 'Close'
+    }
+    finally {
+        Stop-Job $server -ErrorAction SilentlyContinue; Remove-Job $server -Force -ErrorAction SilentlyContinue
+        if (Test-Path $aiBackup) { Move-Item $aiBackup $aiFile -Force } else { Remove-Item $aiFile -ErrorAction SilentlyContinue }
+    }
+
+
     $code = $null; $c = $null; $app.DoCmd.RunCommand(126)
 }
 catch { Check 'Designers' $false "$_ $($_.ScriptStackTrace)" }

@@ -63,6 +63,26 @@ namespace RubberduckTests.CodeTools
         }
 
         [Test]
+        public void AiAnswerBecomesAReadableTheme()
+        {
+            var answer = "Here it is:\n```json\n{\"name\": \"Clinic\", \"colors\": [\"#1F2933\",\"FFFFFF\",\"0B4F55\",\"F1F6F6\",\"7FD1D8\",\"2F855A\",\"B7791F\",\"C05621\",\"2B6CB0\",\"6B46C1\",\"0E7C86\",\"6B46C1\"], \"headingFont\": \"Segoe UI Semibold\", \"bodyFont\": \"NoSuchFont\", \"reasons\": \"Teal from the logo.\"}\n```";
+            var notes = new System.Collections.Generic.List<string>();
+            var (theme, reasons) = AiThemes.Parse(answer, OfficeTheme.Presets[0], font => font.StartsWith("Segoe"), notes);
+            Assert.AreEqual("Clinic", theme.Name);
+            Assert.AreEqual("Teal from the logo.", reasons);
+            Assert.AreEqual("Segoe UI", theme.BodyFont, "kept");
+            Assert.AreEqual(2, notes.Count, string.Join(" ", notes));
+            Assert.IsTrue(theme.Checks().All(c => c.Ratio >= c.Needed), string.Join(", ", theme.Checks().Where(c => c.Ratio < c.Needed).Select(c => c.Pair)));
+            Assert.AreEqual(OfficeTheme.Hsl(0x7FD1D8).H, OfficeTheme.Hsl(theme.Colors[4]).H, 0.03, "same hue, only darker");
+            StringAssert.Contains("\"colors\":[\"242424\"", AiThemes.Message("warmer", OfficeTheme.Presets[0]));
+        }
+
+        [TestCase("no json here")]
+        [TestCase("{\"colors\": [\"FFFFFF\"]}")]
+        [TestCase("{\"colors\": broken")]
+        public void BadAiAnswersAreRefused(string answer) => Assert.Throws<InvalidOperationException>(() => AiThemes.Parse(answer, OfficeTheme.Presets[0], f => true, new System.Collections.Generic.List<string>()));
+
+        [Test]
         public void SystemColoursOfOfficeThemesAreRead()
         {
             var xml = System.Xml.Linq.XDocument.Parse("<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Office\"><a:themeElements><a:clrScheme name=\"Office\"><a:dk1><a:sysClr val=\"windowText\" lastClr=\"000000\"/></a:dk1><a:lt1><a:sysClr val=\"window\" lastClr=\"FFFFFF\"/></a:lt1><a:dk2><a:srgbClr val=\"0E2841\"/></a:dk2></a:clrScheme></a:themeElements></a:theme>");

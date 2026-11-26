@@ -22,9 +22,18 @@ namespace Rubberduck.CodeTools
         private readonly ListView _checks = new ListView { View = View.Details, Dock = DockStyle.Fill, FullRowSelect = true, AccessibleName = "Contrast" };
         private bool _loading;
 
-        public ThemeDesignerForm(IFileSystem files)
+        private readonly Func<AiSettings> _aiSettings;
+        private readonly Action<AiSettings> _saveAiSettings;
+        private readonly Action _editAiSettings;
+        private readonly TextBox _reasons = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Bottom, Height = 0, AccessibleName = "Why these colours" };
+        private string _lastDescription;
+
+        public ThemeDesignerForm(IFileSystem files, Func<AiSettings> aiSettings = null, Action<AiSettings> saveAiSettings = null, Action editAiSettings = null)
         {
             _files = files;
+            _aiSettings = aiSettings;
+            _saveAiSettings = saveAiSettings;
+            _editAiSettings = editAiSettings;
             Text = "Rubberduck - Theme Designer";
             Size = new Size(1080, 760);
             ShowInTaskbar = false;
@@ -39,7 +48,7 @@ namespace Rubberduck.CodeTools
             }
             _preset.Items.AddRange(OfficeTheme.Presets.Select(t => (object)t.Name).ToArray());
             var top = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 0, 0, 8) };
-            top.Controls.AddRange(new Control[] { new Label { Text = "Start from", AutoSize = true, Margin = new Padding(3, 8, 3, 0) }, _preset, Command("From a Colour...", FromColour), Command("Open .thmx...", OpenFile),
+            top.Controls.AddRange(new Control[] { new Label { Text = "Start from", AutoSize = true, Margin = new Padding(3, 8, 3, 0) }, _preset, Command("From a Colour...", FromColour), Command("Describe (AI)...", Describe), Command("Open .thmx...", OpenFile),
                 new Label { Text = "Name", AutoSize = true, Margin = new Padding(16, 8, 3, 0) }, _name });
 
             var table = new TableLayoutPanel { Dock = DockStyle.Left, Width = 390, ColumnCount = 3, AutoScroll = true, Padding = new Padding(0, 0, 12, 0) };
@@ -73,6 +82,7 @@ namespace Rubberduck.CodeTools
             _checks.Columns.Add("Needed", 90);
             var right = new Panel { Dock = DockStyle.Fill };
             right.Controls.Add(_checks);
+            right.Controls.Add(_reasons);
             right.Controls.Add(new Label { Text = "Contrast after WCAG: 4.5 : 1 for text, 3 : 1 for parts of controls.", Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(0, 8, 0, 4) });
             right.Controls.Add(_preview);
 
@@ -161,6 +171,29 @@ namespace Rubberduck.CodeTools
                 theme.HeadingScriptFont = _theme.HeadingScriptFont;
                 theme.BodyScriptFont = _theme.BodyScriptFont;
                 Show(theme);
+            }
+        }
+
+        private void Describe()
+        {
+            if (_aiSettings == null) return;
+            var settings = _aiSettings();
+            if (settings.Problem != null)
+            {
+                if (MessageBox.Show(this, settings.Problem + "\r\n\r\nOpen the AI settings?", Text, MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+                _editAiSettings?.Invoke();
+                settings = _aiSettings();
+                if (settings.Problem != null) return;
+            }
+            var installed = new HashSet<string>(FontFamily.Families.Select(f => f.Name), StringComparer.OrdinalIgnoreCase);
+            using (var form = new DescribeThemeForm(settings, _saveAiSettings, _theme.Copy(), installed.Contains, _lastDescription))
+            {
+                var result = form.ShowDialog(this);
+                _lastDescription = form.Description;
+                if (result != DialogResult.OK) return;
+                Show(form.Theme);
+                _reasons.Height = 90;
+                _reasons.Text = "AI: " + form.Reasons + (form.Notes.Count > 0 ? "\r\n\r\nChanged by Rubberduck: " + string.Join(" ", form.Notes) : string.Empty) + "\r\n\r\nAI can be wrong: look at the preview before saving.";
             }
         }
 
